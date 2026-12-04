@@ -108,16 +108,35 @@ Stop the stack with `supabase stop`. The HTML report is written to `frontend/pla
 
 ## Deployment
 
-Vercel deploys two projects from this repository:
+The app runs on a VPS with Docker Compose: `docker-compose.yml` plus `docker-compose.prod.yml`. The database, Auth and
+Storage stay in the Supabase project. The frontend container (nginx) serves the build and forwards `/api` to the
+backend container, so the site and the API share one origin. HTTPS comes from the server's shared Caddy (the one from
+competitor-pulse, `deploy/proxy/` there, `/opt/proxy` on the server): it owns ports 80 and 443 and reaches this
+project over the external Docker network `proxy` by the alias `data-room`. This project publishes no ports.
 
-- **Frontend**: root directory `frontend`, build command `npm run build`, output directory `build`. Environment:
-  the variables from `frontend/env.example`, with `REACT_APP_API_URL` pointing at the deployed backend's `/api`.
-- **Backend**: root directory `backend`. `backend/vercel.json` deploys the whole API as one serverless function.
-  Environment: the variables from `backend/env.example`, with `ALLOWED_ORIGINS` set to the deployed frontend's
-  origin.
+1. **Server.** Docker Engine with the Compose plugin 2.24 or newer (the override uses `!override`), and the shared
+   proxy running, because it creates the `proxy` network.
+2. **DNS.** `A dataroom.yehor-core.de` pointing at the server.
+3. **Proxy.** Add the site block from [`deploy/Caddyfile.snippet`](deploy/Caddyfile.snippet) to the proxy's
+   `Caddyfile`, then reload it in its directory: `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`.
+   Caddy requests the certificate on the first request to the hostname.
+4. **Code.** `git clone <repository url> data-room && cd data-room`.
+5. **Settings.** `cp env.example .env` and fill it in with the Supabase project's values. The production override
+   refuses to start while one is missing. The frontend's values are built into the bundle, so a change to `SITE_URL`,
+   `SUPABASE_URL` or `SUPABASE_ANON_KEY` needs a rebuild (step 6).
+6. **Start.** `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`. The backend applies
+   pending migrations (through `DIRECT_URL`) at every start, before it listens.
+7. **Supabase Auth.** In the Supabase dashboard, Authentication → URL Configuration: set the Site URL to `SITE_URL`
+   and add it to the redirect URLs, or Google sign-in returns to the old address.
+8. **Check.** `https://dataroom.yehor-core.de/api/health`, then sign in. Logs:
+   `docker compose -f docker-compose.yml -f docker-compose.prod.yml logs -f`.
+9. **Update.** `git pull` and repeat step 6.
 
-Deployments do not run migrations. Apply them with `npm run db:migrate` and `backend/.env` pointed at
-the production database.
+Locally, `docker compose up --build` runs the same images on <http://localhost:8080> against the Supabase project in
+`.env`.
+
+The upload limit is 4 MB; nginx lets bodies up to 5 MB through so that the backend answers an oversized upload with
+its own error. The backend trusts two proxy hops (Caddy and nginx) for the client IP that rate limiting counts.
 
 ### Existing databases
 

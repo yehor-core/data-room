@@ -179,3 +179,12 @@ jobs:
       - run: npm ci --prefix backend
       - run: npm ci --prefix frontend
       - run: npm run build
+
+  images:
+    name: Docker images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      # The same images the VPS runs (docker-compose.yml); build arguments stay empty here.
+      - run: docker compose build

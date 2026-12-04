@@ -10,9 +10,9 @@ import { BACKEND_URL, localSupabase, STORAGE_BUCKET } from './stack';
 import { owner, signIn, type TestUser } from './users';
 
 /**
- * The backend allows 100 requests per 15 minutes per client IP and trusts one proxy hop, as on Vercel. Each browser
- * context and API client acts as its own client behind that proxy, so the suite as a whole stays within the limit
- * while every test still runs against the real limiter.
+ * The backend allows 100 requests per 15 minutes per client IP and takes it from X-Forwarded-For, as behind the
+ * production proxies. Each browser context and API client acts as its own client, so the suite as a whole stays within
+ * the limit while every test still runs against the real limiter.
  */
 const clientIp = () => `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`;
 

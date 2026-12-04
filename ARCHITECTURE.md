@@ -8,8 +8,8 @@ packages and a root that only holds shared tooling:
   Radix UI primitives).
 - root: ESLint, Prettier, knip, husky and the commands that run each package's scripts.
 
-Each of the three has its own `package-lock.json` (no npm workspaces), because Vercel deploys `backend/` and
-`frontend/` as two projects with separate root directories.
+Each of the three has its own `package-lock.json` (no npm workspaces); each package builds its own Docker image with
+its directory as the build context.
 
 The database schema is [`backend/prisma/schema.prisma`](backend/prisma/schema.prisma). The HTTP API (envelopes, error
 codes, endpoints) is pinned by the backend integration tests in `backend/test/`.
@@ -83,8 +83,10 @@ sends the result in the `{ success: true, data }` envelope; `undefined` becomes 
 
 ### Deployment
 
-`backend/vercel.json` builds `src/index.ts` with `@vercel/node` and rewrites every `/api/*` path to it, so the whole
-API is **one** serverless function. Vercel caps a request body at 4.5 MB, which is why the file limit is 4 MB.
+Two containers on a VPS (`docker-compose.yml` plus `docker-compose.prod.yml`): the backend runs `src/index.ts` as a
+long-lived Express server and applies pending migrations before it starts, and the frontend's nginx serves the build
+and forwards `/api` to it. The server's shared Caddy terminates HTTPS in front of nginx, so the backend trusts two
+proxy hops. nginx lets bodies up to 5 MB through; the file limit itself is 4 MB, enforced by the backend.
 
 ### Migrations
 
@@ -111,7 +113,7 @@ src/
 `frontend/src/data/` is the only code that knows about HTTP or the query cache.
 
 - `api.ts`: the axios client. It attaches the access token and unwraps the envelope. It turns every failure into an
-  `ApiError` with a code, including Vercel's own 413 without an envelope, the plain-text 429 (as `RATE_LIMITED`),
+  `ApiError` with a code, including nginx's own 413 without an envelope, the plain-text 429 (as `RATE_LIMITED`),
   network errors and timeouts. It never notifies the user.
 - `dataRoom.ts`: `useDataRoomContents(dataRoomId, folderId)` reads one level. `useDataRoomMutations(dataRoomId)`
   creates, renames, deletes and uploads. `openFile(fileId)` opens a File through a short-lived signed URL.
