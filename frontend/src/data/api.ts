@@ -51,7 +51,7 @@ export function toApiError(error: unknown): ApiError {
     const timedOut = error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT';
     return new ApiError(timedOut ? 'TIMEOUT' : 'NETWORK', error.message);
   }
-  // Vercel answers an oversized request with its own 413 and no envelope; the rate limiter answers 429 in plain text.
+  // nginx answers an oversized request with its own 413 and no envelope; the rate limiter answers 429 in plain text.
   if (response.status === 413 || response.status === 429) {
     return new ApiError(CODE_BY_STATUS[response.status], String(response.data ?? ''));
   }

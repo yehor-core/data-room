@@ -1,0 +1,7 @@
+# Site block for the server's shared Caddy (deploy/proxy/Caddyfile in competitor-pulse, /opt/proxy on the server).
+# Add it to that Caddyfile, then reload: `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`.
+
+dataroom.yehor-core.de {
+	# Data Room: the frontend container serves the app and forwards /api to the backend.
+	reverse_proxy data-room:80
+}

@@ -28,8 +28,9 @@ export function createApp({ db, storage, tokenVerifier, logger, config }: AppDep
 
   const app = express();
 
-  // Trust only Vercel's proxy so rate limiting sees the client IP
-  app.set('trust proxy', 1);
+  // In production a request passes two proxies, the shared Caddy and the frontend's nginx, and each appends to
+  // X-Forwarded-For. Trusting exactly those two hops makes req.ip the client, so rate limiting counts each client.
+  app.set('trust proxy', 2);
   app.use(helmet());
   app.use(cors({ origin: config.allowedOrigins }));
   app.use(morgan('combined', { stream: { write: (line) => logger.info(line.trimEnd()) } }));

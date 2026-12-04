@@ -14,11 +14,6 @@ const app = createApp({
   config,
 });
 
-// On Vercel the exported app is the serverless function; anywhere else, run a server.
-if (config.nodeEnv !== 'production') {
-  app.listen(config.port, () =>
-    logger.info(`Server running on port ${config.port} (${config.nodeEnv})`),
-  );
-}
-
-export default app;
+app.listen(config.port, () =>
+  logger.info(`Server running on port ${config.port} (${config.nodeEnv})`),
+);
