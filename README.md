@@ -6,8 +6,9 @@ For the stack, the module structure, the test strategy and CI, see [ARCHITECTURE
 
 ## Getting started
 
-Prerequisites: Node.js 24 (see `.nvmrc`) with npm, and a Supabase project for local development against real
-services. Running the tests does not need a Supabase project.
+Prerequisites: Node.js 24 (see `.nvmrc`) with npm, Docker with the Compose plugin for the local database, and a
+Supabase project (Auth and Storage) for local development against real services. Running the tests needs neither
+Docker nor a Supabase project.
 
 1. Install the dependencies of the root, `backend/` and `frontend/`. Each has its own lockfile.
 
@@ -18,23 +19,24 @@ services. Running the tests does not need a Supabase project.
    Installing the root also installs the git hooks. The pre-commit hook needs
    [gitleaks](https://github.com/gitleaks/gitleaks#installing) on your `PATH`.
 
-2. Create the environment files from the examples, then fill them in from your Supabase project's settings.
+2. Create the environment files from the examples, then fill in the Supabase values from your project's settings.
 
    ```bash
    cp backend/env.example backend/.env
    cp frontend/env.example frontend/.env.local
    ```
 
-   - `backend/.env`: `DATABASE_URL` is the pooled (pgbouncer, port 6543) connection string the app uses.
-     `DIRECT_URL` is the direct (port 5432) one that migrations use. Also set `SUPABASE_URL`,
-     `SUPABASE_SERVICE_ROLE_KEY` and `ALLOWED_ORIGINS` (the frontend's origin).
+   - `backend/.env`: `DATABASE_URL` already points at the `db` service of `docker-compose.yml` on
+     `localhost:5432`. Also set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and `ALLOWED_ORIGINS` (the frontend's
+     origin).
    - `frontend/.env.local`: `REACT_APP_API_URL` (the backend URL ending in `/api`), `REACT_APP_SUPABASE_URL` and
      `REACT_APP_SUPABASE_ANON_KEY`.
 
-3. Apply the migrations to your database. If the database was created before migrations were tracked, see
-   [Existing databases](#existing-databases) first.
+3. Start Postgres (postgres:17, data in the `db-data` volume) and apply the migrations to it. If the database was
+   created before migrations were tracked, see [Existing databases](#existing-databases) first.
 
    ```bash
+   docker compose up -d db
    npm run db:migrate
    ```
 
@@ -108,11 +110,13 @@ Stop the stack with `supabase stop`. The HTML report is written to `frontend/pla
 
 ## Deployment
 
-The app runs on a VPS with Docker Compose: `docker-compose.yml` plus `docker-compose.prod.yml`. The database, Auth and
-Storage stay in the Supabase project. The frontend container (nginx) serves the build and forwards `/api` to the
-backend container, so the site and the API share one origin. HTTPS comes from the server's shared Caddy (the one from
-competitor-pulse, `deploy/proxy/` there, `/opt/proxy` on the server): it owns ports 80 and 443 and reaches this
-project over the external Docker network `proxy` by the alias `data-room`. This project publishes no ports.
+The app runs on a VPS with Docker Compose: `docker-compose.yml` plus `docker-compose.prod.yml`. Postgres runs in the
+`db` container with its data in the named volume `db-data`; it is not published outside the compose network. Auth
+and Storage stay in the Supabase project. There are no backups of the database. The frontend container (nginx)
+serves the build and forwards `/api` to the backend container, so the site and the API share one origin. HTTPS comes
+from the server's shared Caddy (the one from competitor-pulse, `deploy/proxy/` there, `/opt/proxy` on the server): it
+owns ports 80 and 443 and reaches this project over the external Docker network `proxy` by the alias `data-room`.
+This project publishes no ports.
 
 1. **Server.** Docker Engine with the Compose plugin 2.24 or newer (the override uses `!override`), and the shared
    proxy running, because it creates the `proxy` network.
@@ -121,19 +125,20 @@ project over the external Docker network `proxy` by the alias `data-room`. This 
    `Caddyfile`, then reload it in its directory: `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`.
    Caddy requests the certificate on the first request to the hostname.
 4. **Code.** `git clone <repository url> data-room && cd data-room`.
-5. **Settings.** `cp env.example .env` and fill it in with the Supabase project's values. The production override
-   refuses to start while one is missing. The frontend's values are built into the bundle, so a change to `SITE_URL`,
-   `SUPABASE_URL` or `SUPABASE_ANON_KEY` needs a rebuild (step 6).
-6. **Start.** `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`. The backend applies
-   pending migrations (through `DIRECT_URL`) at every start, before it listens.
+5. **Settings.** `cp env.example .env`, set `POSTGRES_PASSWORD` (URL-safe, for example `openssl rand -hex 32`) and
+   fill in the Supabase project's values. The production override refuses to start while one is missing. Postgres
+   reads the credentials only when it creates the `db-data` volume. The frontend's values are built into the bundle,
+   so a change to `SITE_URL`, `SUPABASE_URL` or `SUPABASE_ANON_KEY` needs a rebuild (step 6).
+6. **Start.** `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`. The backend waits for
+   the database's health check, then applies pending migrations at every start, before it listens.
 7. **Supabase Auth.** In the Supabase dashboard, Authentication → URL Configuration: set the Site URL to `SITE_URL`
    and add it to the redirect URLs, or Google sign-in returns to the old address.
 8. **Check.** `https://dataroom.yehor-core.de/api/health`, then sign in. Logs:
    `docker compose -f docker-compose.yml -f docker-compose.prod.yml logs -f`.
 9. **Update.** `git pull` and repeat step 6.
 
-Locally, `docker compose up --build` runs the same images on <http://localhost:8080> against the Supabase project in
-`.env`.
+Locally, `docker compose up --build` runs the same images on <http://localhost:8080> with its own Postgres (published
+on `127.0.0.1:5432`) and the Supabase project in `.env`.
 
 The upload limit is 4 MB; nginx lets bodies up to 5 MB through so that the backend answers an oversized upload with
 its own error. The backend trusts two proxy hops (Caddy and nginx) for the client IP that rate limiting counts.

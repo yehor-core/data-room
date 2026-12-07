@@ -3,12 +3,16 @@
 # external `proxy` network by the alias `data-room`. That proxy must be running first; it creates the network.
 services:
   # `!override` replaces the published ports of the base file, so these stay internal to the compose network.
+  db:
+    restart: unless-stopped
+    ports: !override []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
   backend:
     restart: unless-stopped
     ports: !override []
     environment:
-      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
-      DIRECT_URL: ${DIRECT_URL:?set DIRECT_URL in .env}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-data_room}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-data_room}
       SUPABASE_URL: ${SUPABASE_URL:?set SUPABASE_URL in .env}
       SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?set SUPABASE_SERVICE_ROLE_KEY in .env}
       ALLOWED_ORIGINS: ${SITE_URL:?set SITE_URL in .env}

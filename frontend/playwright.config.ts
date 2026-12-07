@@ -43,7 +43,6 @@ export default defineConfig({
             NODE_ENV: 'test',
             PORT: new URL(BACKEND_URL).port,
             DATABASE_URL: supabase.dbUrl,
-            DIRECT_URL: supabase.dbUrl,
             SUPABASE_URL: supabase.apiUrl,
             SUPABASE_SERVICE_ROLE_KEY: supabase.serviceRoleKey,
             ALLOWED_ORIGINS: FRONTEND_URL,

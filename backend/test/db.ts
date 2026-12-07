@@ -12,7 +12,7 @@ export const schemaPath = path.join(backendDir, 'prisma', 'schema.prisma');
 export function runPrisma(args: string[], databaseUrl: string) {
   return promisify(execFile)(prismaBin, args, {
     cwd: backendDir,
-    env: { ...process.env, DATABASE_URL: databaseUrl, DIRECT_URL: databaseUrl },
+    env: { ...process.env, DATABASE_URL: databaseUrl },
   });
 }
 

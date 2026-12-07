@@ -76,7 +76,6 @@ jobs:
         run: npx prisma migrate deploy
         env:
           DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
-          DIRECT_URL: ${{ env.TEST_DATABASE_URL }}
       # One jest run of the unit and integration suites, so coverage counts both; fails below the thresholds.
       - run: npm run test:coverage
       - name: Upload the coverage report

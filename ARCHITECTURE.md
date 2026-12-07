@@ -83,17 +83,21 @@ sends the result in the `{ success: true, data }` envelope; `undefined` becomes 
 
 ### Deployment
 
-Two containers on a VPS (`docker-compose.yml` plus `docker-compose.prod.yml`): the backend runs `src/index.ts` as a
-long-lived Express server and applies pending migrations before it starts, and the frontend's nginx serves the build
-and forwards `/api` to it. The server's shared Caddy terminates HTTPS in front of nginx, so the backend trusts two
-proxy hops. nginx lets bodies up to 5 MB through; the file limit itself is 4 MB, enforced by the backend.
+Three containers on a VPS (`docker-compose.yml` plus `docker-compose.prod.yml`): Postgres 17 (`db`, data in a named
+volume, sized for a small server: 256 MB of shared buffers and a 1 GB memory limit), the backend, which runs
+`src/index.ts` as a long-lived Express server and, once the database's health check passes, applies pending
+migrations before it starts, and the frontend's nginx, which serves the build and forwards `/api` to it. Only the
+base file publishes the database port, on `127.0.0.1`, for local development. The server's shared Caddy terminates
+HTTPS in front of nginx, so the backend trusts two proxy hops. nginx lets bodies up to 5 MB through; the file limit
+itself is 4 MB, enforced by the backend.
 
 ### Migrations
 
 The schema changes only through Prisma migrations in `backend/prisma/migrations/`, starting from the `0_init`
-baseline. `DATABASE_URL` is the pooled (pgbouncer) URL the app uses. `DIRECT_URL` is the direct connection that
-migrations use. CI applies every migration to a fresh Postgres before the backend tests run. The README covers the
-one-time steps for databases created before migrations were tracked.
+baseline. `DATABASE_URL` is the one connection string, used by the app and by migrations alike; in Compose it is
+built from the `POSTGRES_*` settings and points at the `db` service. CI applies every migration to a fresh Postgres
+before the backend tests run. The README covers the one-time steps for databases created before migrations were
+tracked.
 
 ## Frontend
 

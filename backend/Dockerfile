@@ -22,5 +22,5 @@ RUN npm ci --omit=dev && npx prisma generate && npm cache clean --force
 COPY --from=build /app/dist dist
 USER node
 EXPOSE 3001
-# Migrations apply at every start (through DIRECT_URL); `migrate deploy` applies only the ones not applied yet.
+# Migrations apply at every start; `migrate deploy` applies only the ones not applied yet.
 CMD ["sh", "-c", "npx prisma migrate deploy && node dist/index.js"]
