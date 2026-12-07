@@ -15,7 +15,16 @@ const unusedVarsOptions = {
 const testFiles = ['**/__tests__/**/*.{ts,tsx}', '**/*.test.{ts,tsx}'];
 
 export default defineConfig([
-  globalIgnores(['**/node_modules/', '**/build/', '**/dist/', '**/coverage/']),
+  globalIgnores([
+    '**/node_modules/',
+    '**/build/',
+    '**/dist/',
+    '**/coverage/',
+    // Playwright's output (gitignored): the HTML report bundles its trace viewer.
+    '**/playwright-report/',
+    '**/test-results/',
+    '**/blob-report/',
+  ]),
 
   js.configs.recommended,
   {

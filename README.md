@@ -34,8 +34,7 @@ needs neither.
      files are kept in `backend/.data/` (gitignored) unless `FILE_STORAGE_DIR` names another directory.
    - `frontend/.env.local`: `REACT_APP_API_URL` (the backend URL ending in `/api`).
 
-3. Start Postgres (postgres:17, data in the `db-data` volume) and apply the migrations to it. If the database was
-   created before migrations were tracked, see [Existing databases](#existing-databases) first.
+3. Start Postgres (postgres:17, data in the `db-data` volume) and apply the migrations to it.
 
    ```bash
    docker compose up -d db
@@ -90,13 +89,14 @@ npm run test:integration
 
 ### End-to-end tests
 
-The e2e tests run in Chromium against a full local stack. The local Supabase stack (Postgres and Auth, from
-`supabase/config.toml`) runs on ports 54321–54322. The backend runs with its production adapters on port 3101 and
-keeps uploads in `data-room-e2e-files` in the system temp directory, and the frontend production build is served on
-port 3100. No cloud credentials are needed.
+The e2e tests run in Chromium against a full local stack. Playwright starts a throwaway embedded Postgres (the
+backend's `db:test` on port 54339, all migrations applied), the backend with its production adapters on port 3101
+(Better Auth sessions in that database, uploads in `data-room-e2e-files` in the system temp directory), and the
+frontend production build on port 3100, each once the one before it is ready. Neither Docker nor cloud credentials are
+needed. `E2E_DATABASE_URL` points the run at another Postgres instead, to which the backend applies the migrations;
+CI uses it for its service container.
 
-Prerequisites: the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started) on your
-`PATH` (it starts the stack in Docker), and Chromium for Playwright:
+Prerequisite: Chromium for Playwright.
 
 ```bash
 cd frontend && npx playwright install chromium
@@ -108,8 +108,8 @@ Then:
 npm run test:e2e
 ```
 
-This starts local Supabase, builds and starts the backend and the frontend, and runs the specs in `frontend/e2e/`.
-Stop the stack with `supabase stop`. The HTML report is written to `frontend/playwright-report/`.
+This builds and starts the stack, runs the specs in `frontend/e2e/`, and stops the stack again, database included.
+The HTML report is written to `frontend/playwright-report/`.
 
 ## Deployment
 
@@ -161,25 +161,3 @@ cookie signed with `BETTER_AUTH_SECRET`; changing the secret signs everyone out.
 
 The upload limit is 4 MB; nginx lets bodies up to 5 MB through so that the backend answers an oversized upload with
 its own error. The backend trusts two proxy hops (Caddy and nginx) for the client IP that rate limiting counts.
-
-### Existing databases
-
-- **Database created with `prisma db push`** (before migrations were tracked): mark the baseline as applied once,
-  then deploy the remaining migrations.
-
-  ```bash
-  cd backend
-  npx prisma migrate resolve --applied 0_init
-  npm run db:migrate
-  ```
-
-- **Duplicate names**: migration `20261119120000_unique_names` adds unique name indexes. First it checks for data
-  rooms, Folders and Files that share a name with a sibling. If there are any, it stops, applies nothing and lists
-  them in the error detail. Rename or delete the duplicates, then mark the failed migration as rolled back and deploy
-  again:
-
-  ```bash
-  cd backend
-  npx prisma migrate resolve --rolled-back 20261119120000_unique_names
-  npm run db:migrate
-  ```

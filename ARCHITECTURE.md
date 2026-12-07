@@ -177,14 +177,16 @@ file storage, sessions, and the network on the frontend. Prisma and Postgres are
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | Backend integration  | The app from `createApp` with real Postgres, in-memory storage (signing links like production) and fake sessions, driven over HTTP with supertest. Covers every access rule, the file content route and what reaches the auth endpoints. | `backend/test/*.integration.test.ts`                                           |
 | Frontend integration | Whole screens with the real providers, memory router and data module. MSW intercepts HTTP.                                                                                                                                               | `frontend/src/__tests__/integration/*.integration.test.tsx`                    |
-| E2E                  | Playwright in Chromium against the full local stack: Supabase CLI (Postgres, Auth), the backend with its production adapters (files in a temporary directory), the built app.                                                            | `frontend/e2e/`                                                                |
+| E2E                  | Playwright in Chromium against the full local stack: embedded Postgres (CI: a service container), the backend with its production adapters (Better Auth, files in a temporary directory), the built app.                                 | `frontend/e2e/`                                                                |
 | Unit                 | Pure modules: Item sorting and search, breadcrumb, upload rules, error mapping, config, file link signing, formatting; the local file storage adapter on a temporary directory; UI primitives only where they add behaviour.             | `backend/src/**/__tests__/`, `frontend/src/__tests__/{data,utils,components}/` |
 
 Backend integration tests use `TEST_DATABASE_URL` when it is set (the CI service container, or `npm run db:test`).
-Otherwise jest's global setup starts a throwaway embedded Postgres. Either way all migrations are applied first.
+Otherwise jest's global setup starts a throwaway embedded Postgres. Either way all migrations are applied first. E2E
+works the same way with `E2E_DATABASE_URL`; without it Playwright starts `db:test` on a port of its own.
 
-E2E signs in without any test-only code path. The test user is created through the local Supabase admin API, its
-session is saved as Playwright storage state, and Google OAuth is only checked up to the redirect.
+E2E signs in without any test-only code path. A helper writes the user and a session to the e2e database, as Better
+Auth does after a Google sign-in, and saves the session cookie, signed with the backend's `BETTER_AUTH_SECRET` the
+way Better Auth signs it, as Playwright storage state. Google OAuth is only checked up to the redirect.
 
 ### Coverage
 
@@ -209,7 +211,7 @@ for the same ref, and the token is read-only.
 1. **Lint, format, typecheck, dead code**: `npm run lint`, `format:check`, `typecheck`, `deadcode` (knip).
 2. **Backend unit + integration**: a Postgres service container, `prisma migrate deploy`, then the coverage run.
 3. **Frontend unit + integration**: the coverage run.
-4. **E2E**: runs after the first three jobs pass. Starts local Supabase and runs `npm run test:e2e`. If it fails, it
+4. **E2E**: runs after the first three jobs pass. A Postgres service container, then `npm run test:e2e`. If it fails, it
    uploads the Playwright report, traces and screenshots.
 5. **Build**: both packages.
 

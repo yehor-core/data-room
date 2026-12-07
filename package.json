@@ -35,7 +35,8 @@
     "typescript",
     "nodejs",
     "prisma",
-    "supabase"
+    "postgresql",
+    "better-auth"
   ],
   "author": "Data Room Team",
   "devDependencies": {

@@ -1,12 +1,11 @@
 import { expect, test } from './support/fixtures';
 import { dataRoomsListUi } from './support/ui';
-import { createUser, freshUser, saveStorageState } from './support/users';
+import { freshUser, saveStorageState } from './support/users';
 
 test('a user signing in for the first time lands on an empty data rooms list', async ({
   openAs,
 }) => {
   const user = freshUser();
-  await createUser(user);
   await saveStorageState(user);
 
   const page = await openAs(user);

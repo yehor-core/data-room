@@ -8,7 +8,7 @@ import {
   type Page,
 } from '@playwright/test';
 import { BACKEND_URL, FILE_STORAGE_DIR } from './stack';
-import { owner, signIn, type TestUser } from './users';
+import { owner, sessionCookie, type TestUser } from './users';
 
 /**
  * The backend allows 100 requests per 15 minutes per client IP and takes it from X-Forwarded-For, as behind the
@@ -42,8 +42,7 @@ export interface Api {
 }
 
 async function signedInApi(request: APIRequestContext, user: TestUser) {
-  const { accessToken } = await signIn(user);
-  const headers = { Authorization: `Bearer ${accessToken}`, 'X-Forwarded-For': clientIp() };
+  const headers = { Cookie: await sessionCookie(user), 'X-Forwarded-For': clientIp() };
   const data = async <T>(response: Awaited<ReturnType<APIRequestContext['get']>>) => {
     if (!response.ok()) {
       throw new Error(`${response.url()} answered ${response.status()}: ${await response.text()}`);

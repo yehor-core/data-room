@@ -44,7 +44,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:17
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -112,12 +112,29 @@ jobs:
           retention-days: 14
 
   e2e:
-    name: E2E (Playwright, local Supabase)
+    name: E2E (Playwright)
     needs: [checks, backend-tests, frontend-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: data_room_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Playwright starts no database of its own; the backend applies the migrations to this one.
+      E2E_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/data_room_e2e
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -127,9 +144,6 @@ jobs:
           cache-dependency-path: |
             backend/package-lock.json
             frontend/package-lock.json
-      - uses: supabase/setup-cli@v3
-        with:
-          version: 3.2.0
       - run: npm ci --prefix backend
       - run: npm ci --prefix frontend
       - name: Read the Playwright version
@@ -150,7 +164,7 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         working-directory: frontend
         run: npx playwright install-deps chromium
-      # Starts local Supabase, then Playwright starts the backend (migrations applied) and the built frontend.
+      # Playwright starts the backend (migrations applied) and the built frontend.
       - run: npm run test:e2e
       - name: Upload the Playwright report, traces and screenshots
         if: failure()

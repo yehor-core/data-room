@@ -11,7 +11,6 @@
     "@radix-ui/react-dropdown-menu": "^2.1.16",
     "@radix-ui/react-slot": "^1.0.2",
     "@radix-ui/react-toggle-group": "^1.1.11",
-    "@supabase/supabase-js": "^2.75.1",
     "@tanstack/react-query": "^5.90.5",
     "@tanstack/react-table": "^8.21.3",
     "axios": "^1.12.2",
@@ -34,7 +33,7 @@
     "typecheck": "tsc",
     "test:unit": "craco test --watchAll=false --testPathIgnorePatterns \"\\\\.integration\\\\.test\\\\.tsx?$\"",
     "test:integration": "craco test --watchAll=false --testPathPattern \"\\\\.integration\\\\.test\\\\.tsx?$\"",
-    "test:e2e": "supabase start --workdir .. && playwright test",
+    "test:e2e": "playwright test",
     "e2e:serve": "serve --single --no-clipboard e2e/build"
   },
   "browserslist": {
@@ -90,9 +89,11 @@
     "@testing-library/user-event": "^14.6.13",
     "@types/jest": "^30.0.0",
     "@types/node": "^24.19.2",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",
     "msw": "^2.15.0",
+    "pg": "^8.23.1",
     "react-scripts": "5.0.1",
     "serve": "^14.2.8",
     "tailwindcss-animate": "^1.0.7",
