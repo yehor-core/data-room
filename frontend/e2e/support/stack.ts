@@ -1,12 +1,16 @@
 import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 /** Where the app under test is served. The local Supabase config allows redirects to the frontend URL. */
 export const FRONTEND_URL = 'http://localhost:3100';
 export const BACKEND_URL = 'http://localhost:3101';
 
-/** The bucket the backend's Supabase storage adapter writes to. */
-export const STORAGE_BUCKET = 'data-room-files';
+/** Where the backend's local file storage adapter keeps uploads during the e2e run. */
+export const FILE_STORAGE_DIR = path.join(tmpdir(), 'data-room-e2e-files');
+
+/** Signs the backend's file links; any value of 32 characters will do outside production. */
+export const FILE_URL_SECRET = 'e2e-file-url-secret-of-32-chars!';
 
 export interface LocalSupabase {
   apiUrl: string;

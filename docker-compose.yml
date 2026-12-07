@@ -1,4 +1,5 @@
-# Postgres, backend and frontend; Auth and Storage are the Supabase project named in .env (see env.example).
+# Postgres, backend and frontend; Auth is the Supabase project named in .env (see env.example). Uploaded files are in
+# the `files` volume.
 # Locally: `docker compose up --build`, then http://localhost:8080. Production: see docker-compose.prod.yml.
 services:
   # Sized for a 3.8 GB server that runs other projects too: 256 MB of shared buffers and at most 1 GB in all.
@@ -44,7 +45,11 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-data_room}:${POSTGRES_PASSWORD:-data_room}@db:5432/${POSTGRES_DB:-data_room}
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+      FILE_URL_SECRET: ${FILE_URL_SECRET:-}
+      FILE_STORAGE_DIR: /app/data
       ALLOWED_ORIGINS: ${SITE_URL:-http://localhost:8080}
+    volumes:
+      - files:/app/data
     depends_on:
       db:
         condition: service_healthy
@@ -65,3 +70,4 @@ services:
 
 volumes:
   db-data:
+  files:

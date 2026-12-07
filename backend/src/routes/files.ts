@@ -51,9 +51,14 @@ export function fileRoutes(accessFor: AccessFor) {
     route((req) => accessFor(req).files.rename(req.params.id, req.body.name)),
   );
 
+  // Storage may sign a URL relative to this API (the local adapter does). It is made absolute against the
+  // origin the request came to, so it also works where the frontend is served from another origin.
   router.get(
     '/:id/view',
-    route((req) => accessFor(req).files.viewLink(req.params.id)),
+    route(async (req) => {
+      const { url } = await accessFor(req).files.viewLink(req.params.id);
+      return { url: new URL(url, `${req.protocol}://${req.get('host')}`).href };
+    }),
   );
 
   router.delete(

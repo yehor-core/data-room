@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import request from 'supertest';
 import { createApp } from '../src/app';
+import { createFileUrls } from '../src/lib/fileUrls';
 import { capturingLogger, FakeTokenVerifier, InMemoryStorage } from './adapters';
 
 export const allowedOrigin = 'http://localhost:3000';
@@ -11,16 +12,18 @@ afterAll(() => db?.$disconnect());
 
 /**
  * Assembles the app the way production does, but with a real test Postgres,
- * in-memory file storage, a fake token verifier and a logger the test can read.
+ * in-memory file storage (signing links like production), a fake token verifier and a logger the test can read.
  */
 export function createTestApp() {
   db ??= new PrismaClient({ datasourceUrl: process.env.DATABASE_URL });
-  const storage = new InMemoryStorage();
+  const fileUrls = createFileUrls('test-file-url-secret-of-32-chars!');
+  const storage = new InMemoryStorage(fileUrls);
   const tokenVerifier = new FakeTokenVerifier();
   const { logger, lines: logs } = capturingLogger();
   const app = createApp({
     db,
     storage,
+    fileUrls,
     tokenVerifier,
     logger,
     config: { allowedOrigins: [allowedOrigin] },
@@ -41,7 +44,7 @@ export function createTestApp() {
     return { email, token, ...as(token) };
   };
 
-  return { app, storage, tokenVerifier, logs, newUser, anonymous: () => request(app) };
+  return { app, storage, fileUrls, tokenVerifier, logs, newUser, anonymous: () => request(app) };
 }
 
 export type TestUser = ReturnType<ReturnType<typeof createTestApp>['newUser']>;

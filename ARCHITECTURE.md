@@ -3,7 +3,7 @@
 Data Room lets a signed-in user keep PDF files in data rooms with nested Folders. The repository has two deployable
 packages and a root that only holds shared tooling:
 
-- `backend/`: an Express API over Postgres (Prisma) and Supabase Storage.
+- `backend/`: an Express API over Postgres (Prisma), with uploaded files on the local filesystem.
 - `frontend/`: a React single-page app (Create React App with craco, React Router 7, TanStack Query, Tailwind CSS,
   Radix UI primitives).
 - root: ESLint, Prettier, knip, husky and the commands that run each package's scripts.
@@ -32,20 +32,28 @@ the token once per request and finds or creates the user by email, so the first 
 environment reads and no `listen`.
 
 ```ts
-createApp({ db, storage, tokenVerifier, logger, config });
+createApp({ db, storage, fileUrls, tokenVerifier, logger, config });
 ```
 
 The two external systems are ports, each an interface in `backend/src/ports.ts`:
 
-- `FileStorage`: `put`, `signedUrl`, `remove`. The storage path format belongs to the adapter.
+- `FileStorage`: `put`, `signedUrl`, `read`, `remove`. The storage path format belongs to the adapter.
 - `TokenVerifier`: `verify(token)` returns an identity or null.
 
-Each port has a production adapter in `backend/src/adapters/supabase.ts`, which uses one service-role Supabase client
-for both ports. Its test adapters (in-memory storage and a fake verifier that issues tokens) are in
-`backend/test/adapters.ts`.
+The production adapters are `backend/src/adapters/localFileStorage.ts`, which keeps files as `uploads/<uuid><ext>`
+under `FILE_STORAGE_DIR` and refuses any path that leads out of it, and `backend/src/adapters/supabase.ts`, which
+verifies tokens with a service-role Supabase client. The test adapters (in-memory storage and a fake verifier that
+issues tokens) are in `backend/test/adapters.ts`.
 
-`backend/src/index.ts` is the only place that wires production dependencies: Prisma, the Supabase adapters, the logger
-and `config`. Outside production it also starts a server.
+`fileUrls` (`lib/fileUrls.ts`) signs and verifies the links that open stored files: HMAC-SHA256 with
+`FILE_URL_SECRET` over the storage path and the expiry, compared in constant time. The local adapter signs with it
+and `GET /api/files/content?path=&exp=&sig=` (`routes/fileContent.ts`) verifies with it, then streams the file as
+`application/pdf`, `inline`. That route is mounted before authentication: the signature is the authorization, so the
+link works in a new tab. A bad, expired or unknown link gets a 404. `GET /api/files/:id/view` makes the signed URL
+absolute against the origin the request came to, so it works through nginx's `/api` and from the dev server alike.
+
+`backend/src/index.ts` is the only place that wires production dependencies: Prisma, the adapters, `fileUrls`, the
+logger and `config`. Outside production it also starts a server.
 
 Other backend modules:
 
@@ -86,10 +94,10 @@ sends the result in the `{ success: true, data }` envelope; `undefined` becomes 
 Three containers on a VPS (`docker-compose.yml` plus `docker-compose.prod.yml`): Postgres 17 (`db`, data in a named
 volume, sized for a small server: 256 MB of shared buffers and a 1 GB memory limit), the backend, which runs
 `src/index.ts` as a long-lived Express server and, once the database's health check passes, applies pending
-migrations before it starts, and the frontend's nginx, which serves the build and forwards `/api` to it. Only the
-base file publishes the database port, on `127.0.0.1`, for local development. The server's shared Caddy terminates
-HTTPS in front of nginx, so the backend trusts two proxy hops. nginx lets bodies up to 5 MB through; the file limit
-itself is 4 MB, enforced by the backend.
+migrations before it starts and keeps uploaded files in the `files` volume, and the frontend's nginx, which serves
+the build and forwards `/api` to it. Only the base file publishes the database port, on `127.0.0.1`, for local
+development. The server's shared Caddy terminates HTTPS in front of nginx, so the backend trusts two proxy hops.
+nginx lets bodies up to 5 MB through; the file limit itself is 4 MB, enforced by the backend.
 
 ### Migrations
 
@@ -155,12 +163,12 @@ actions wherever an Item appears: grid, list and tree, from its button or by rig
 Tests check observable behaviour through a module's public interface. Mocks are only used at the external seams:
 file storage, token verification, and the network on the frontend. Prisma and Postgres are never mocked.
 
-| Seam                 | What runs                                                                                                                                              | Where                                                                          |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
-| Backend integration  | The app from `createApp` with real Postgres, in-memory storage and the fake token verifier, driven over HTTP with supertest. Covers every access rule. | `backend/test/*.integration.test.ts`                                           |
-| Frontend integration | Whole screens with the real providers, memory router and data module. MSW intercepts HTTP.                                                             | `frontend/src/__tests__/integration/*.integration.test.tsx`                    |
-| E2E                  | Playwright in Chromium against the full local stack: Supabase CLI (Postgres, Auth, Storage), the backend with its production adapters, the built app.  | `frontend/e2e/`                                                                |
-| Unit                 | Pure modules: Item sorting and search, breadcrumb, upload rules, error mapping, config, formatting; UI primitives only where they add behaviour.       | `backend/src/**/__tests__/`, `frontend/src/__tests__/{data,utils,components}/` |
+| Seam                 | What runs                                                                                                                                                                                                                    | Where                                                                          |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Backend integration  | The app from `createApp` with real Postgres, in-memory storage (signing links like production) and the fake token verifier, driven over HTTP with supertest. Covers every access rule and the file content route.            | `backend/test/*.integration.test.ts`                                           |
+| Frontend integration | Whole screens with the real providers, memory router and data module. MSW intercepts HTTP.                                                                                                                                   | `frontend/src/__tests__/integration/*.integration.test.tsx`                    |
+| E2E                  | Playwright in Chromium against the full local stack: Supabase CLI (Postgres, Auth), the backend with its production adapters (files in a temporary directory), the built app.                                                | `frontend/e2e/`                                                                |
+| Unit                 | Pure modules: Item sorting and search, breadcrumb, upload rules, error mapping, config, file link signing, formatting; the local file storage adapter on a temporary directory; UI primitives only where they add behaviour. | `backend/src/**/__tests__/`, `frontend/src/__tests__/{data,utils,components}/` |
 
 Backend integration tests use `TEST_DATABASE_URL` when it is set (the CI service container, or `npm run db:test`).
 Otherwise jest's global setup starts a throwaway embedded Postgres. Either way all migrations are applied first.

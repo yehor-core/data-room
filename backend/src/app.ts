@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import rateLimit from 'express-rate-limit';
 import { PrismaClient } from '@prisma/client';
+import { FILE_CONTENT_ROUTE, FileUrls } from './lib/fileUrls';
 import { Logger } from './lib/logger';
 import { FileStorage, TokenVerifier } from './ports';
 import { authenticate } from './middleware/auth';
@@ -11,6 +12,7 @@ import { errorHandler, notFound } from './middleware/errorHandler';
 import { createDataRoomAccess } from './access/dataRoomAccess';
 import { AccessFor } from './routes/accessFor';
 import { dataRoomRoutes } from './routes/dataRooms';
+import { fileContentRoute } from './routes/fileContent';
 import { fileRoutes } from './routes/files';
 import { folderRoutes } from './routes/folders';
 import { route } from './routes/route';
@@ -18,12 +20,21 @@ import { route } from './routes/route';
 export interface AppDependencies {
   db: PrismaClient;
   storage: FileStorage;
+  /** Verifies the links the file content route serves; the same signer the storage adapter signs them with. */
+  fileUrls: FileUrls;
   tokenVerifier: TokenVerifier;
   logger: Logger;
   config: { allowedOrigins: string[] };
 }
 
-export function createApp({ db, storage, tokenVerifier, logger, config }: AppDependencies) {
+export function createApp({
+  db,
+  storage,
+  fileUrls,
+  tokenVerifier,
+  logger,
+  config,
+}: AppDependencies) {
   const accessFor: AccessFor = (req) => createDataRoomAccess({ db, storage, logger }, req.user.id);
 
   const app = express();
@@ -48,6 +59,8 @@ export function createApp({ db, storage, tokenVerifier, logger, config }: AppDep
   app.get('/api/health', (_req, res) => {
     res.status(200).json({ success: true, data: { status: 'OK' } });
   });
+
+  app.get(FILE_CONTENT_ROUTE, fileContentRoute({ storage, fileUrls, logger }));
 
   app.use('/api', authenticate({ db, tokenVerifier }));
   app.get(

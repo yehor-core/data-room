@@ -7,8 +7,8 @@ For the stack, the module structure, the test strategy and CI, see [ARCHITECTURE
 ## Getting started
 
 Prerequisites: Node.js 24 (see `.nvmrc`) with npm, Docker with the Compose plugin for the local database, and a
-Supabase project (Auth and Storage) for local development against real services. Running the tests needs neither
-Docker nor a Supabase project.
+Supabase project (Auth) for local development against real services. Running the tests needs neither Docker nor a
+Supabase project.
 
 1. Install the dependencies of the root, `backend/` and `frontend/`. Each has its own lockfile.
 
@@ -27,8 +27,9 @@ Docker nor a Supabase project.
    ```
 
    - `backend/.env`: `DATABASE_URL` already points at the `db` service of `docker-compose.yml` on
-     `localhost:5432`. Also set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and `ALLOWED_ORIGINS` (the frontend's
-     origin).
+     `localhost:5432`. Also set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ALLOWED_ORIGINS` (the frontend's
+     origin) and `FILE_URL_SECRET` (`openssl rand -hex 32`). Uploaded files are kept in `backend/.data/`
+     (gitignored) unless `FILE_STORAGE_DIR` names another directory.
    - `frontend/.env.local`: `REACT_APP_API_URL` (the backend URL ending in `/api`), `REACT_APP_SUPABASE_URL` and
      `REACT_APP_SUPABASE_ANON_KEY`.
 
@@ -88,9 +89,10 @@ npm run test:integration
 
 ### End-to-end tests
 
-The e2e tests run in Chromium against a full local stack. The local Supabase stack (Postgres, Auth, Storage, from
-`supabase/config.toml`) runs on ports 54321–54322. The backend runs with its production adapters on port 3101, and
-the frontend production build is served on port 3100. No cloud credentials are needed.
+The e2e tests run in Chromium against a full local stack. The local Supabase stack (Postgres and Auth, from
+`supabase/config.toml`) runs on ports 54321–54322. The backend runs with its production adapters on port 3101 and
+keeps uploads in `data-room-e2e-files` in the system temp directory, and the frontend production build is served on
+port 3100. No cloud credentials are needed.
 
 Prerequisites: the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started) on your
 `PATH` (it starts the stack in Docker), and Chromium for Playwright:
@@ -111,12 +113,13 @@ Stop the stack with `supabase stop`. The HTML report is written to `frontend/pla
 ## Deployment
 
 The app runs on a VPS with Docker Compose: `docker-compose.yml` plus `docker-compose.prod.yml`. Postgres runs in the
-`db` container with its data in the named volume `db-data`; it is not published outside the compose network. Auth
-and Storage stay in the Supabase project. There are no backups of the database. The frontend container (nginx)
-serves the build and forwards `/api` to the backend container, so the site and the API share one origin. HTTPS comes
-from the server's shared Caddy (the one from competitor-pulse, `deploy/proxy/` there, `/opt/proxy` on the server): it
-owns ports 80 and 443 and reaches this project over the external Docker network `proxy` by the alias `data-room`.
-This project publishes no ports.
+`db` container with its data in the named volume `db-data`; it is not published outside the compose network.
+Uploaded files are in the named volume `files`, mounted in the backend container. Auth stays in the Supabase project.
+There are no backups of the database or the files. The frontend container (nginx) serves the build and forwards
+`/api` to the backend container, so the site and the API share one origin. HTTPS comes from the server's shared Caddy
+(the one from competitor-pulse, `deploy/proxy/` there, `/opt/proxy` on the server): it owns ports 80 and 443 and
+reaches this project over the external Docker network `proxy` by the alias `data-room`. This project publishes no
+ports.
 
 1. **Server.** Docker Engine with the Compose plugin 2.24 or newer (the override uses `!override`), and the shared
    proxy running, because it creates the `proxy` network.
@@ -126,9 +129,10 @@ This project publishes no ports.
    Caddy requests the certificate on the first request to the hostname.
 4. **Code.** `git clone <repository url> data-room && cd data-room`.
 5. **Settings.** `cp env.example .env`, set `POSTGRES_PASSWORD` (URL-safe, for example `openssl rand -hex 32`) and
-   fill in the Supabase project's values. The production override refuses to start while one is missing. Postgres
-   reads the credentials only when it creates the `db-data` volume. The frontend's values are built into the bundle,
-   so a change to `SITE_URL`, `SUPABASE_URL` or `SUPABASE_ANON_KEY` needs a rebuild (step 6).
+   `FILE_URL_SECRET` (`openssl rand -hex 32`), and fill in the Supabase project's values. The production override
+   refuses to start while one is missing. Postgres reads the credentials only when it creates the `db-data` volume.
+   The frontend's values are built into the bundle, so a change to `SITE_URL`, `SUPABASE_URL` or `SUPABASE_ANON_KEY`
+   needs a rebuild (step 6).
 6. **Start.** `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`. The backend waits for
    the database's health check, then applies pending migrations at every start, before it listens.
 7. **Supabase Auth.** In the Supabase dashboard, Authentication → URL Configuration: set the Site URL to `SITE_URL`
@@ -138,7 +142,7 @@ This project publishes no ports.
 9. **Update.** `git pull` and repeat step 6.
 
 Locally, `docker compose up --build` runs the same images on <http://localhost:8080> with its own Postgres (published
-on `127.0.0.1:5432`) and the Supabase project in `.env`.
+on `127.0.0.1:5432`), its own `files` volume and the Supabase project in `.env`.
 
 The upload limit is 4 MB; nginx lets bodies up to 5 MB through so that the backend answers an oversized upload with
 its own error. The backend trusts two proxy hops (Caddy and nginx) for the client IP that rate limiting counts.

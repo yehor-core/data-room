@@ -15,6 +15,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-data_room}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-data_room}
       SUPABASE_URL: ${SUPABASE_URL:?set SUPABASE_URL in .env}
       SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?set SUPABASE_SERVICE_ROLE_KEY in .env}
+      FILE_URL_SECRET: ${FILE_URL_SECRET:?set FILE_URL_SECRET in .env}
       ALLOWED_ORIGINS: ${SITE_URL:?set SITE_URL in .env}
   frontend:
     restart: unless-stopped

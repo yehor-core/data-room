@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
 import { inspect } from 'node:util';
+import type { FileUrls } from '../src/lib/fileUrls';
 import type { Logger } from '../src/lib/logger';
 import type { FileStorage, Identity, TokenVerifier } from '../src/ports';
 
@@ -8,7 +10,10 @@ interface StoredObject {
   contentType: string;
 }
 
+/** Signs its URLs with the app's own signer, like the local filesystem adapter, so they can be followed. */
 export class InMemoryStorage implements FileStorage {
+  constructor(private readonly fileUrls: FileUrls) {}
+
   readonly objects = new Map<string, StoredObject>();
   /** Runs inside put() before the object is stored, so a test can hold an upload mid-flight. */
   beforePut?: () => Promise<void>;
@@ -23,7 +28,12 @@ export class InMemoryStorage implements FileStorage {
 
   async signedUrl(path: string, expiresInSeconds: number) {
     if (!this.objects.has(path)) throw new Error(`No object at ${path}`);
-    return `https://storage.test/${path}?expires=${Date.now() + expiresInSeconds * 1000}`;
+    return this.fileUrls.sign(path, expiresInSeconds);
+  }
+
+  async read(path: string) {
+    const object = this.objects.get(path);
+    return object ? Readable.from([object.content]) : null;
   }
 
   async remove(paths: string[]) {
@@ -33,7 +43,7 @@ export class InMemoryStorage implements FileStorage {
 
   /** The stored object a signed URL from this adapter points at. */
   objectAt(url: string) {
-    return this.objects.get(new URL(url).pathname.slice(1));
+    return this.objects.get(new URL(url).searchParams.get('path') ?? '');
   }
 }
 

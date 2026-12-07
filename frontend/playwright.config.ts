@@ -1,8 +1,14 @@
 import { defineConfig, devices } from '@playwright/test';
-import { BACKEND_URL, FRONTEND_URL, loadLocalSupabase } from './e2e/support/stack';
+import {
+  BACKEND_URL,
+  FILE_STORAGE_DIR,
+  FILE_URL_SECRET,
+  FRONTEND_URL,
+  loadLocalSupabase,
+} from './e2e/support/stack';
 
-// The full stack: local Supabase (started by `npm run test:e2e`), the backend with its production adapters, and the
-// production build of the frontend.
+// The full stack: local Supabase (started by `npm run test:e2e`), the backend with its production adapters (files in a
+// temporary directory), and the production build of the frontend.
 const supabase = loadLocalSupabase();
 
 // Listing tests or loading this config (knip does) needs no stack; starting the servers without one fails with this.
@@ -45,6 +51,8 @@ export default defineConfig({
             DATABASE_URL: supabase.dbUrl,
             SUPABASE_URL: supabase.apiUrl,
             SUPABASE_SERVICE_ROLE_KEY: supabase.serviceRoleKey,
+            FILE_URL_SECRET,
+            FILE_STORAGE_DIR,
             ALLOWED_ORIGINS: FRONTEND_URL,
           }
         : {},
