@@ -1,0 +1,27 @@
+# Backend and frontend; the database, Auth and Storage are the Supabase project named in .env (see env.example).
+# Locally: `docker compose up --build`, then http://localhost:8080. Production: see docker-compose.prod.yml.
+services:
+  backend:
+    build: ./backend
+    environment:
+      NODE_ENV: production
+      PORT: '3001'
+      DATABASE_URL: ${DATABASE_URL:-}
+      DIRECT_URL: ${DIRECT_URL:-}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+      ALLOWED_ORIGINS: ${SITE_URL:-http://localhost:8080}
+    ports:
+      - '3001:3001'
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        REACT_APP_SUPABASE_URL: ${SUPABASE_URL:-}
+        REACT_APP_SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:-}
+        REACT_APP_SITE_URL: ${SITE_URL:-http://localhost:8080}
+    depends_on:
+      - backend
+    ports:
+      - '8080:80'
