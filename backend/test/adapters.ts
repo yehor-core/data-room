@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
+import { text } from 'node:stream/consumers';
 import { inspect } from 'node:util';
+import type { PrismaClient } from '@prisma/client';
 import type { FileUrls } from '../src/lib/fileUrls';
 import type { Logger } from '../src/lib/logger';
-import type { FileStorage, Identity, TokenVerifier } from '../src/ports';
+import type { FileStorage, SessionUser, Sessions } from '../src/ports';
 
 interface StoredObject {
   content: Buffer;
@@ -47,19 +50,43 @@ export class InMemoryStorage implements FileStorage {
   }
 }
 
-export class FakeTokenVerifier implements TokenVerifier {
-  private readonly identities = new Map<string, Identity>();
-  calls = 0;
+const SESSION_COOKIE = 'fake.session';
 
-  issue(identity: Identity) {
-    const token = `token-${randomUUID()}`;
+/**
+ * Sessions the test hands out itself, one cookie each. Better Auth creates the user when they sign in; the fake
+ * creates them the first time their session is read, so a test can sign a user in without awaiting anything.
+ */
+export class FakeSessions implements Sessions {
+  private readonly identities = new Map<string, { email: string; name: string | null }>();
+  calls = 0;
+  /** The auth provider's own requests the handler answered, with the body it read. */
+  readonly handled: { method?: string; url?: string; body: string }[] = [];
+
+  constructor(private readonly db: PrismaClient) {}
+
+  /** Signs a user in and returns the Cookie header their browser would send. */
+  signIn(identity: { email: string; name: string | null }) {
+    const token = randomUUID();
     this.identities.set(token, identity);
-    return token;
+    return `${SESSION_COOKIE}=${token}`;
   }
 
-  async verify(token: string) {
+  async handler(req: IncomingMessage, res: ServerResponse) {
+    this.handled.push({ method: req.method, url: req.url, body: await text(req) });
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"handledBy":"auth provider"}');
+  }
+
+  async userOf(headers: IncomingHttpHeaders): Promise<SessionUser | null> {
     this.calls += 1;
-    return this.identities.get(token) ?? null;
+    const token = new RegExp(`(?:^|; )${SESSION_COOKIE}=([^;]*)`).exec(headers.cookie ?? '')?.[1];
+    const identity = token ? this.identities.get(token) : undefined;
+    if (!identity) return null;
+    return this.db.user.upsert({
+      where: { email: identity.email },
+      update: {},
+      create: identity,
+      select: { id: true, email: true, name: true, createdAt: true, updatedAt: true },
+    });
   }
 }
 

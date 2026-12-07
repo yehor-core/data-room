@@ -3,7 +3,7 @@
 // the `seed*` helpers and override single endpoints with `server.use(...)` to simulate failures.
 import { http, HttpResponse, type JsonBodyType } from 'msw';
 import type { Contents, DataRoom, File, Folder, User } from '@/types';
-import { API_URL, SUPABASE_URL } from './urls';
+import { API_URL } from './urls';
 
 export const testUser: User = {
   id: 'user-1',
@@ -26,12 +26,39 @@ const newId = (prefix: string) => `${prefix}-${nextId++}`;
 let clock = Date.parse('2026-03-01T09:00:00.000Z');
 const now = () => new Date((clock += 60_000)).toISOString();
 
+// The browser's session cookie, as far as the fake backend is concerned. Nobody is signed in until a test says so.
+let signedIn = false;
+
 export function resetFakeApi() {
   db.dataRooms = [];
   db.folders = [];
   db.files = [];
   nextId = 1;
+  signedIn = false;
 }
+
+/** The browser holds a session cookie for the test user, as after signing in with Google. */
+export function signInTestUser() {
+  signedIn = true;
+}
+
+export const sessionToken = 'test-session-token';
+
+// What Better Auth's GET /api/auth/get-session answers for a signed-in browser.
+const betterAuthSession = () => ({
+  session: {
+    id: 'session-1',
+    token: sessionToken,
+    userId: testUser.id,
+    expiresAt: '2099-01-01T00:00:00.000Z',
+    createdAt: testUser.createdAt,
+    updatedAt: testUser.createdAt,
+  },
+  user: { ...testUser, emailVerified: true, image: null },
+});
+
+/** Where the fake backend sends the browser to sign in. jsdom only navigates within a page, hence a fragment. */
+export const googleSignInUrl = 'http://localhost/#accounts.google.test';
 
 export function seedDataRoom(name: string) {
   const room = {
@@ -142,7 +169,9 @@ export const signedUrl = (fileId: string) =>
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 
 export const handlers = [
-  http.get(`${API_URL}/auth/me`, () => ok(testUser)),
+  http.get(`${API_URL}/auth/me`, () =>
+    signedIn ? ok(testUser) : apiError(401, 'UNAUTHENTICATED', 'Sign in to continue'),
+  ),
 
   http.get(`${API_URL}/data-rooms`, () =>
     ok(
@@ -250,23 +279,15 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 });
   }),
 
-  // Supabase Auth. A refresh is refused by default, which is what an expired session looks like.
-  http.post(`${SUPABASE_URL}/auth/v1/token`, () =>
-    HttpResponse.json(
-      { error: 'invalid_grant', error_description: 'Invalid Refresh Token' },
-      { status: 400 },
-    ),
+  // Better Auth's own endpoints.
+  http.get(`${API_URL}/auth/get-session`, () =>
+    HttpResponse.json(signedIn ? betterAuthSession() : null),
   ),
-  http.post(`${SUPABASE_URL}/auth/v1/logout`, () => new HttpResponse(null, { status: 204 })),
-  http.get(`${SUPABASE_URL}/auth/v1/user`, () => HttpResponse.json(supabaseUser)),
+  http.post(`${API_URL}/auth/sign-in/social`, () =>
+    HttpResponse.json({ url: googleSignInUrl, redirect: true }),
+  ),
+  http.post(`${API_URL}/auth/sign-out`, () => {
+    signedIn = false;
+    return HttpResponse.json({ success: true });
+  }),
 ];
-
-export const supabaseUser = {
-  id: 'supabase-user-1',
-  aud: 'authenticated',
-  role: 'authenticated',
-  email: testUser.email,
-  app_metadata: { provider: 'google' },
-  user_metadata: { full_name: testUser.name },
-  created_at: testUser.createdAt,
-};

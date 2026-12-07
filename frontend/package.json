@@ -15,6 +15,7 @@
     "@tanstack/react-query": "^5.90.5",
     "@tanstack/react-table": "^8.21.3",
     "axios": "^1.12.2",
+    "better-auth": "^1.7.30",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.546.0",
@@ -55,7 +56,7 @@
       "^react-router/dom$": "<rootDir>/node_modules/react-router/dist/development/dom-export.js"
     },
     "transformIgnorePatterns": [
-      "node_modules/(?!(axios|react-router|react-router-dom|until-async)/).+\\.(js|jsx|cjs|ts|tsx)$"
+      "node_modules/(?!(axios|nanostores|react-router|react-router-dom|until-async)/).+\\.(js|jsx|cjs|ts|tsx)$"
     ],
     "collectCoverageFrom": [
       "src/**/*.{ts,tsx}",
@@ -95,6 +96,11 @@
     "react-scripts": "5.0.1",
     "serve": "^14.2.8",
     "tailwindcss-animate": "^1.0.7",
-    "typescript": "^4.9.5"
+    "typescript": "~5.9.3"
+  },
+  "overrides": {
+    "react-scripts": {
+      "typescript": "$typescript"
+    }
   }
 }

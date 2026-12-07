@@ -6,5 +6,6 @@ export interface Logger {
 
 export const logger: Logger = {
   info: (message) => console.log(message),
-  error: (message, error) => console.error(message, error),
+  error: (message, error) =>
+    error === undefined ? console.error(message) : console.error(message, error),
 };

@@ -1,14 +1,14 @@
 # Data Room
 
-Store PDF files in data rooms with nested Folders. Sign-in is through Google (Supabase Auth).
+Store PDF files in data rooms with nested Folders. Sign-in is with Google, through Better Auth in the backend.
 
 For the stack, the module structure, the test strategy and CI, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Getting started
 
 Prerequisites: Node.js 24 (see `.nvmrc`) with npm, Docker with the Compose plugin for the local database, and a
-Supabase project (Auth) for local development against real services. Running the tests needs neither Docker nor a
-Supabase project.
+Google OAuth client (see [Google sign-in](#google-sign-in)) to sign in during local development. Running the tests
+needs neither.
 
 1. Install the dependencies of the root, `backend/` and `frontend/`. Each has its own lockfile.
 
@@ -19,7 +19,7 @@ Supabase project.
    Installing the root also installs the git hooks. The pre-commit hook needs
    [gitleaks](https://github.com/gitleaks/gitleaks#installing) on your `PATH`.
 
-2. Create the environment files from the examples, then fill in the Supabase values from your project's settings.
+2. Create the environment files from the examples, then fill in the secrets and the Google OAuth client.
 
    ```bash
    cp backend/env.example backend/.env
@@ -27,11 +27,12 @@ Supabase project.
    ```
 
    - `backend/.env`: `DATABASE_URL` already points at the `db` service of `docker-compose.yml` on
-     `localhost:5432`. Also set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ALLOWED_ORIGINS` (the frontend's
-     origin) and `FILE_URL_SECRET` (`openssl rand -hex 32`). Uploaded files are kept in `backend/.data/`
-     (gitignored) unless `FILE_STORAGE_DIR` names another directory.
-   - `frontend/.env.local`: `REACT_APP_API_URL` (the backend URL ending in `/api`), `REACT_APP_SUPABASE_URL` and
-     `REACT_APP_SUPABASE_ANON_KEY`.
+     `localhost:5432`. Set `BETTER_AUTH_SECRET` and `FILE_URL_SECRET` (`openssl rand -hex 32` each),
+     `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, and `ALLOWED_ORIGINS` (the frontend's origin).
+     `BETTER_AUTH_URL` is the backend's own address, `http://localhost:3001`: Google returns to
+     `http://localhost:3001/api/auth/callback/google`, so add that redirect URI to the OAuth client too. Uploaded
+     files are kept in `backend/.data/` (gitignored) unless `FILE_STORAGE_DIR` names another directory.
+   - `frontend/.env.local`: `REACT_APP_API_URL` (the backend URL ending in `/api`).
 
 3. Start Postgres (postgres:17, data in the `db-data` volume) and apply the migrations to it. If the database was
    created before migrations were tracked, see [Existing databases](#existing-databases) first.
@@ -113,13 +114,13 @@ Stop the stack with `supabase stop`. The HTML report is written to `frontend/pla
 ## Deployment
 
 The app runs on a VPS with Docker Compose: `docker-compose.yml` plus `docker-compose.prod.yml`. Postgres runs in the
-`db` container with its data in the named volume `db-data`; it is not published outside the compose network.
-Uploaded files are in the named volume `files`, mounted in the backend container. Auth stays in the Supabase project.
-There are no backups of the database or the files. The frontend container (nginx) serves the build and forwards
-`/api` to the backend container, so the site and the API share one origin. HTTPS comes from the server's shared Caddy
-(the one from competitor-pulse, `deploy/proxy/` there, `/opt/proxy` on the server): it owns ports 80 and 443 and
-reaches this project over the external Docker network `proxy` by the alias `data-room`. This project publishes no
-ports.
+`db` container with its data in the named volume `db-data`; it is not published outside the compose network. Uploaded
+files are in the named volume `files`, mounted in the backend container. Sign-in is Google through Better Auth in the
+backend; users and sessions are in the database. There are no backups of the database or the files. The frontend
+container (nginx) serves the build and forwards `/api` to the backend container, so the site and the API share one
+origin. HTTPS comes from the server's shared Caddy (the one from competitor-pulse, `deploy/proxy/` there, `/opt/proxy`
+on the server): it owns ports 80 and 443 and reaches this project over the external Docker network `proxy` by the alias
+`data-room`. This project publishes no ports.
 
 1. **Server.** Docker Engine with the Compose plugin 2.24 or newer (the override uses `!override`), and the shared
    proxy running, because it creates the `proxy` network.
@@ -128,21 +129,35 @@ ports.
    `Caddyfile`, then reload it in its directory: `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`.
    Caddy requests the certificate on the first request to the hostname.
 4. **Code.** `git clone <repository url> data-room && cd data-room`.
-5. **Settings.** `cp env.example .env`, set `POSTGRES_PASSWORD` (URL-safe, for example `openssl rand -hex 32`) and
-   `FILE_URL_SECRET` (`openssl rand -hex 32`), and fill in the Supabase project's values. The production override
-   refuses to start while one is missing. Postgres reads the credentials only when it creates the `db-data` volume.
-   The frontend's values are built into the bundle, so a change to `SITE_URL`, `SUPABASE_URL` or `SUPABASE_ANON_KEY`
-   needs a rebuild (step 6).
-6. **Start.** `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`. The backend waits for
+5. **Google sign-in.** An OAuth client with the redirect URI
+   `https://dataroom.yehor-core.de/api/auth/callback/google`; see [Google sign-in](#google-sign-in).
+6. **Settings.** `cp env.example .env`, set `POSTGRES_PASSWORD` (URL-safe, for example `openssl rand -hex 32`),
+   `FILE_URL_SECRET` and `BETTER_AUTH_SECRET` (`openssl rand -hex 32` each), and the OAuth client's
+   `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. The production override refuses to start while one is missing.
+   Postgres reads the credentials only when it creates the `db-data` volume. `SITE_URL` is built into the frontend
+   bundle, so changing it needs a rebuild (step 7); Google must then know the new redirect URI as well.
+7. **Start.** `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`. The backend waits for
    the database's health check, then applies pending migrations at every start, before it listens.
-7. **Supabase Auth.** In the Supabase dashboard, Authentication → URL Configuration: set the Site URL to `SITE_URL`
-   and add it to the redirect URLs, or Google sign-in returns to the old address.
 8. **Check.** `https://dataroom.yehor-core.de/api/health`, then sign in. Logs:
    `docker compose -f docker-compose.yml -f docker-compose.prod.yml logs -f`.
-9. **Update.** `git pull` and repeat step 6.
+9. **Update.** `git pull` and repeat step 7.
 
 Locally, `docker compose up --build` runs the same images on <http://localhost:8080> with its own Postgres (published
-on `127.0.0.1:5432`), its own `files` volume and the Supabase project in `.env`.
+on `127.0.0.1:5432`), its own `files` volume and the Google OAuth client in `.env`.
+
+### Google sign-in
+
+Sign-in needs an OAuth client in the [Google Cloud Console](https://console.cloud.google.com/apis/credentials):
+APIs & Services → Credentials → Create credentials → OAuth client ID, of type Web application (the OAuth consent
+screen must be set up first). Its client ID and secret are `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Google only
+returns to the redirect URIs listed under Authorized redirect URIs, one per place the app runs:
+
+- `https://dataroom.yehor-core.de/api/auth/callback/google`: production.
+- `http://localhost:8080/api/auth/callback/google`: `docker compose up` on this machine.
+- `http://localhost:3001/api/auth/callback/google`: `npm run dev` (the backend's own address, `BETTER_AUTH_URL`).
+
+Better Auth creates the user, with their Google account, the first time they sign in. The session is an httpOnly
+cookie signed with `BETTER_AUTH_SECRET`; changing the secret signs everyone out.
 
 The upload limit is 4 MB; nginx lets bodies up to 5 MB through so that the backend answers an oversized upload with
 its own error. The backend trusts two proxy hops (Caddy and nginx) for the client IP that rate limiting counts.

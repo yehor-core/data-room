@@ -1,5 +1,5 @@
+import { createBetterAuthSessions } from './adapters/betterAuth';
 import { createLocalFileStorage } from './adapters/localFileStorage';
-import { createSupabaseTokenVerifier } from './adapters/supabase';
 import { createApp } from './app';
 import { config } from './config';
 import { createFileUrls } from './lib/fileUrls';
@@ -12,9 +12,13 @@ const app = createApp({
   db: prisma,
   storage: createLocalFileStorage({ directory: config.fileStorageDir, fileUrls }),
   fileUrls,
-  tokenVerifier: createSupabaseTokenVerifier({
-    url: config.supabaseUrl,
-    serviceRoleKey: config.supabaseServiceRoleKey,
+  sessions: createBetterAuthSessions({
+    db: prisma,
+    logger,
+    secret: config.betterAuthSecret,
+    baseURL: config.betterAuthUrl,
+    trustedOrigins: config.allowedOrigins,
+    google: { clientId: config.googleClientId, clientSecret: config.googleClientSecret },
   }),
   logger,
   config,

@@ -3,8 +3,10 @@ import { loadConfig } from '..';
 
 const env = {
   DATABASE_URL: 'postgresql://localhost/db',
-  SUPABASE_URL: 'https://project.supabase.co',
-  SUPABASE_SERVICE_ROLE_KEY: 'service-role',
+  BETTER_AUTH_SECRET: 'a'.repeat(32),
+  BETTER_AUTH_URL: 'https://app.example.com',
+  GOOGLE_CLIENT_ID: 'google-client-id',
+  GOOGLE_CLIENT_SECRET: 'google-client-secret',
   FILE_URL_SECRET: 'f'.repeat(32),
   ALLOWED_ORIGINS: 'http://localhost:3000, https://app.example.com',
 };
@@ -19,8 +21,10 @@ describe('loadConfig', () => {
         FILE_STORAGE_DIR: '/app/data',
       }),
     ).toEqual({
-      supabaseUrl: 'https://project.supabase.co',
-      supabaseServiceRoleKey: 'service-role',
+      betterAuthSecret: 'a'.repeat(32),
+      betterAuthUrl: 'https://app.example.com',
+      googleClientId: 'google-client-id',
+      googleClientSecret: 'google-client-secret',
       fileUrlSecret: 'f'.repeat(32),
       fileStorageDir: '/app/data',
       allowedOrigins: ['http://localhost:3000', 'https://app.example.com'],
@@ -37,11 +41,14 @@ describe('loadConfig', () => {
     expect(loadConfig(env).fileStorageDir).toBe(path.resolve(__dirname, '../../../.data'));
   });
 
-  it('rejects a file URL secret shorter than 32 characters', () => {
-    expect(() => loadConfig({ ...env, FILE_URL_SECRET: 'f'.repeat(31) })).toThrow(
-      'FILE_URL_SECRET must be at least 32 characters long',
-    );
-  });
+  it.each(['BETTER_AUTH_SECRET', 'FILE_URL_SECRET'])(
+    'rejects a %s shorter than 32 characters',
+    (name) => {
+      expect(() => loadConfig({ ...env, [name]: 's'.repeat(31) })).toThrow(
+        `${name} must be at least 32 characters long`,
+      );
+    },
+  );
 
   it('names every missing variable in one error', () => {
     const { DATABASE_URL: _db, ALLOWED_ORIGINS: _origins, ...rest } = env;
@@ -49,9 +56,5 @@ describe('loadConfig', () => {
     expect(() => loadConfig(rest)).toThrow(
       'Missing required environment variables: DATABASE_URL, ALLOWED_ORIGINS',
     );
-  });
-
-  it('does not require the Supabase anon key', () => {
-    expect(() => loadConfig(env)).not.toThrow();
   });
 });

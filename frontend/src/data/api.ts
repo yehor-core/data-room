@@ -1,4 +1,4 @@
-// HTTP client for the backend API. It attaches the access token, unwraps the `{ success, data }` envelope and turns
+// HTTP client for the backend API. It sends the session cookie, unwraps the `{ success, data }` envelope and turns
 // every failure into an ApiError with a machine-readable code. It never notifies the user itself: the caller
 // decides whether an error becomes a toast (mutations) or an error state (reads).
 import axios, { isAxiosError } from 'axios';
@@ -61,22 +61,14 @@ export function toApiError(error: unknown): ApiError {
   return new ApiError(CODE_BY_STATUS[response.status] ?? 'INTERNAL', error.message);
 }
 
-let token: string | null = null;
-
-export const setAuthToken = (newToken: string | null) => {
-  token = newToken;
-};
+/** The backend API: `/api` on the site's own origin in production, the backend dev server in development. */
+export const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:3001/api';
 
 const http = axios.create({
-  baseURL: process.env.REACT_APP_API_URL || 'http://localhost:3001/api',
+  baseURL: API_URL,
   timeout: 30_000,
-});
-
-http.interceptors.request.use((config) => {
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  return config;
+  // The session is an httpOnly cookie. In development the API is on another port, so it must be sent explicitly.
+  withCredentials: true,
 });
 
 http.interceptors.response.use(undefined, (error) => Promise.reject(toApiError(error)));

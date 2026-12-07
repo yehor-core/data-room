@@ -1,5 +1,5 @@
-# Postgres, backend and frontend; Auth is the Supabase project named in .env (see env.example). Uploaded files are in
-# the `files` volume.
+# Postgres, backend and frontend. Sign-in is Google through Better Auth in the backend, with the Google OAuth client
+# in .env (see env.example). Uploaded files are in the `files` volume.
 # Locally: `docker compose up --build`, then http://localhost:8080. Production: see docker-compose.prod.yml.
 services:
   # Sized for a 3.8 GB server that runs other projects too: 256 MB of shared buffers and at most 1 GB in all.
@@ -43,8 +43,10 @@ services:
       NODE_ENV: production
       PORT: '3001'
       DATABASE_URL: postgresql://${POSTGRES_USER:-data_room}:${POSTGRES_PASSWORD:-data_room}@db:5432/${POSTGRES_DB:-data_room}
-      SUPABASE_URL: ${SUPABASE_URL:-}
-      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
+      BETTER_AUTH_URL: ${SITE_URL:-http://localhost:8080}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       FILE_URL_SECRET: ${FILE_URL_SECRET:-}
       FILE_STORAGE_DIR: /app/data
       ALLOWED_ORIGINS: ${SITE_URL:-http://localhost:8080}
@@ -60,8 +62,6 @@ services:
     build:
       context: ./frontend
       args:
-        REACT_APP_SUPABASE_URL: ${SUPABASE_URL:-}
-        REACT_APP_SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:-}
         REACT_APP_SITE_URL: ${SITE_URL:-http://localhost:8080}
     depends_on:
       - backend

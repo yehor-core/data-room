@@ -3,7 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import request from 'supertest';
 import { createApp } from '../src/app';
 import { createFileUrls } from '../src/lib/fileUrls';
-import { capturingLogger, FakeTokenVerifier, InMemoryStorage } from './adapters';
+import { capturingLogger, FakeSessions, InMemoryStorage } from './adapters';
 
 export const allowedOrigin = 'http://localhost:3000';
 
@@ -12,39 +12,39 @@ afterAll(() => db?.$disconnect());
 
 /**
  * Assembles the app the way production does, but with a real test Postgres,
- * in-memory file storage (signing links like production), a fake token verifier and a logger the test can read.
+ * in-memory file storage (signing links like production), fake sessions and a logger the test can read.
  */
 export function createTestApp() {
   db ??= new PrismaClient({ datasourceUrl: process.env.DATABASE_URL });
   const fileUrls = createFileUrls('test-file-url-secret-of-32-chars!');
   const storage = new InMemoryStorage(fileUrls);
-  const tokenVerifier = new FakeTokenVerifier();
+  const sessions = new FakeSessions(db);
   const { logger, lines: logs } = capturingLogger();
   const app = createApp({
     db,
     storage,
     fileUrls,
-    tokenVerifier,
+    sessions,
     logger,
     config: { allowedOrigins: [allowedOrigin] },
   });
 
-  const as = (token: string) => ({
-    get: (url: string) => request(app).get(url).auth(token, { type: 'bearer' }),
-    post: (url: string) => request(app).post(url).auth(token, { type: 'bearer' }),
-    patch: (url: string) => request(app).patch(url).auth(token, { type: 'bearer' }),
-    put: (url: string) => request(app).put(url).auth(token, { type: 'bearer' }),
-    delete: (url: string) => request(app).delete(url).auth(token, { type: 'bearer' }),
+  const as = (cookie: string) => ({
+    get: (url: string) => request(app).get(url).set('Cookie', cookie),
+    post: (url: string) => request(app).post(url).set('Cookie', cookie),
+    patch: (url: string) => request(app).patch(url).set('Cookie', cookie),
+    put: (url: string) => request(app).put(url).set('Cookie', cookie),
+    delete: (url: string) => request(app).delete(url).set('Cookie', cookie),
   });
 
-  /** A user with a valid token; the account is created by their first request. */
+  /** A signed-in user; `cookie` is the session cookie their requests carry. */
   const newUser = (name: string | null = 'Test Owner') => {
     const email = `${randomUUID()}@example.com`;
-    const token = tokenVerifier.issue({ email, name });
-    return { email, token, ...as(token) };
+    const cookie = sessions.signIn({ email, name });
+    return { email, cookie, ...as(cookie) };
   };
 
-  return { app, storage, fileUrls, tokenVerifier, logs, newUser, anonymous: () => request(app) };
+  return { app, storage, fileUrls, sessions, logs, newUser, anonymous: () => request(app) };
 }
 
 export type TestUser = ReturnType<ReturnType<typeof createTestApp>['newUser']>;

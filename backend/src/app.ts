@@ -6,7 +6,7 @@ import rateLimit from 'express-rate-limit';
 import { PrismaClient } from '@prisma/client';
 import { FILE_CONTENT_ROUTE, FileUrls } from './lib/fileUrls';
 import { Logger } from './lib/logger';
-import { FileStorage, TokenVerifier } from './ports';
+import { FileStorage, Sessions } from './ports';
 import { authenticate } from './middleware/auth';
 import { errorHandler, notFound } from './middleware/errorHandler';
 import { createDataRoomAccess } from './access/dataRoomAccess';
@@ -22,19 +22,12 @@ export interface AppDependencies {
   storage: FileStorage;
   /** Verifies the links the file content route serves; the same signer the storage adapter signs them with. */
   fileUrls: FileUrls;
-  tokenVerifier: TokenVerifier;
+  sessions: Sessions;
   logger: Logger;
   config: { allowedOrigins: string[] };
 }
 
-export function createApp({
-  db,
-  storage,
-  fileUrls,
-  tokenVerifier,
-  logger,
-  config,
-}: AppDependencies) {
+export function createApp({ db, storage, fileUrls, sessions, logger, config }: AppDependencies) {
   const accessFor: AccessFor = (req) => createDataRoomAccess({ db, storage, logger }, req.user.id);
 
   const app = express();
@@ -43,7 +36,8 @@ export function createApp({
   // X-Forwarded-For. Trusting exactly those two hops makes req.ip the client, so rate limiting counts each client.
   app.set('trust proxy', 2);
   app.use(helmet());
-  app.use(cors({ origin: config.allowedOrigins }));
+  // Credentials: in development the app and the API are on different ports, and the session cookie must go along.
+  app.use(cors({ origin: config.allowedOrigins, credentials: true }));
   app.use(morgan('combined', { stream: { write: (line) => logger.info(line.trimEnd()) } }));
   app.use(
     rateLimit({
@@ -54,7 +48,6 @@ export function createApp({
       legacyHeaders: false,
     }),
   );
-  app.use(express.json());
 
   app.get('/api/health', (_req, res) => {
     res.status(200).json({ success: true, data: { status: 'OK' } });
@@ -62,11 +55,19 @@ export function createApp({
 
   app.get(FILE_CONTENT_ROUTE, fileContentRoute({ storage, fileUrls, logger }));
 
-  app.use('/api', authenticate({ db, tokenVerifier }));
+  // /api/auth/me is the app's own. Every other /api/auth path is the auth provider's (Google sign-in and callback,
+  // session, sign-out), which reads the body itself, so it comes before express.json().
   app.get(
     '/api/auth/me',
+    authenticate({ sessions }),
     route(async (req) => req.user),
   );
+  app.all('/api/auth/*', (req, res, next) => {
+    sessions.handler(req, res).catch(next);
+  });
+
+  app.use(express.json());
+  app.use('/api', authenticate({ sessions }));
   app.use('/api/data-rooms', dataRoomRoutes(accessFor));
   app.use('/api/folders', folderRoutes(accessFor));
   app.use('/api/files', fileRoutes(accessFor));
