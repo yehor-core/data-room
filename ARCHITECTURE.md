@@ -59,7 +59,9 @@ that hand out cookies) are in `backend/test/adapters.ts`.
 and `GET /api/files/content?path=&exp=&sig=` (`routes/fileContent.ts`) verifies with it, then streams the file as
 `application/pdf`, `inline`. That route is mounted before authentication: the signature is the authorization, so the
 link works in a new tab. A bad, expired or unknown link gets a 404. `GET /api/files/:id/view` makes the signed URL
-absolute against the origin the request came to, so it works through nginx's `/api` and from the dev server alike.
+absolute against the API's public URL, `BETTER_AUTH_URL`: the site (through nginx's `/api`) in Compose and
+production, the backend itself in development and e2e. Never against the request's Host, which nginx forwards without
+the port.
 
 `backend/src/index.ts` is the only place that wires production dependencies: Prisma, the adapters, `fileUrls`, the
 logger and `config`. Outside production it also starts a server.

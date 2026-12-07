@@ -24,7 +24,8 @@ export interface AppDependencies {
   fileUrls: FileUrls;
   sessions: Sessions;
   logger: Logger;
-  config: { allowedOrigins: string[] };
+  /** `publicUrl`: where browsers reach this API (the site, in production); file view links point at it. */
+  config: { allowedOrigins: string[]; publicUrl: string };
 }
 
 export function createApp({ db, storage, fileUrls, sessions, logger, config }: AppDependencies) {
@@ -70,7 +71,7 @@ export function createApp({ db, storage, fileUrls, sessions, logger, config }: A
   app.use('/api', authenticate({ sessions }));
   app.use('/api/data-rooms', dataRoomRoutes(accessFor));
   app.use('/api/folders', folderRoutes(accessFor));
-  app.use('/api/files', fileRoutes(accessFor));
+  app.use('/api/files', fileRoutes(accessFor, config.publicUrl));
 
   app.use(notFound);
   app.use(errorHandler(logger));

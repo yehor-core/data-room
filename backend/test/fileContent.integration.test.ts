@@ -1,4 +1,4 @@
-import { createDataRoom, createTestApp, pdf, uploadFile, type TestUser } from './app';
+import { createDataRoom, createTestApp, pdf, publicUrl, uploadFile, type TestUser } from './app';
 
 /** The path and query of a URL, the part supertest requests from the app under test. */
 const pathOf = (url: string) => {
@@ -34,7 +34,12 @@ describe('file content', () => {
     expect(res.body).toEqual(pdf('term sheet'));
   });
 
-  it('gives an absolute link on the origin the request came to', async () => {
+  // nginx forwards the Host without its port; a client may send any Host at all.
+  it.each([
+    ['without the port, as nginx forwards it', 'localhost'],
+    ['with another port', 'localhost:4444'],
+    ['of another site', 'attacker.example:443'],
+  ])('gives an absolute link on the public URL, whatever the Host (%s)', async (_case, host) => {
     const { newUser } = createTestApp();
     const owner = newUser();
     const room = await createDataRoom(owner);
@@ -42,13 +47,13 @@ describe('file content', () => {
 
     const res = await owner
       .get(`/api/files/${file.id}/view`)
-      .set('Host', 'dataroom.example.com')
+      .set('Host', host)
       .set('X-Forwarded-Proto', 'https')
       .expect(200);
 
-    expect(res.body.data.url).toMatch(
-      /^https:\/\/dataroom\.example\.com\/api\/files\/content\?path=.+&exp=\d+&sig=.+$/,
-    );
+    const url = new URL(res.body.data.url);
+    expect(url.origin).toBe(publicUrl);
+    expect(url.href).toMatch(/\/api\/files\/content\?path=.+&exp=\d+&sig=.+$/);
   });
 
   it.each([

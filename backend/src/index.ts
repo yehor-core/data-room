@@ -21,7 +21,8 @@ const app = createApp({
     google: { clientId: config.googleClientId, clientSecret: config.googleClientSecret },
   }),
   logger,
-  config,
+  // BETTER_AUTH_URL is where browsers reach the API: the site through nginx, or the backend itself in development.
+  config: { allowedOrigins: config.allowedOrigins, publicUrl: config.betterAuthUrl },
 });
 
 app.listen(config.port, () =>

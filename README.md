@@ -143,7 +143,9 @@ on the server): it owns ports 80 and 443 and reaches this project over the exter
 9. **Update.** `git pull` and repeat step 7.
 
 Locally, `docker compose up --build` runs the same images on <http://localhost:8080> with its own Postgres (published
-on `127.0.0.1:5432`), its own `files` volume and the Google OAuth client in `.env`.
+on `127.0.0.1:5432`), its own `files` volume and the Google OAuth client in `.env`. It reads the rest of `.env` too:
+set `SITE_URL="http://localhost:8080"` there (or leave it out, which is the default), otherwise sign-in returns to the
+production site and the backend refuses the local origin.
 
 ### Google sign-in
 

@@ -6,6 +6,8 @@ import { createFileUrls } from '../src/lib/fileUrls';
 import { capturingLogger, FakeSessions, InMemoryStorage } from './adapters';
 
 export const allowedOrigin = 'http://localhost:3000';
+/** The public URL the app under test is configured with: the site's, as under `docker compose up`. */
+export const publicUrl = 'http://localhost:8080';
 
 let db: PrismaClient | undefined;
 afterAll(() => db?.$disconnect());
@@ -26,7 +28,7 @@ export function createTestApp() {
     fileUrls,
     sessions,
     logger,
-    config: { allowedOrigins: [allowedOrigin] },
+    config: { allowedOrigins: [allowedOrigin], publicUrl },
   });
 
   const as = (cookie: string) => ({

@@ -56,7 +56,12 @@ export function createBetterAuthSessions({
   return {
     handler: toNodeHandler(auth),
     async userOf(headers) {
-      const session = await auth.api.getSession({ headers: fromNodeHeaders(headers) });
+      // Only reads. A refresh here would extend the session in the database, but its new cookie would never reach
+      // the browser; /api/auth/get-session, which the frontend calls on load and on focus, refreshes both.
+      const session = await auth.api.getSession({
+        headers: fromNodeHeaders(headers),
+        query: { disableRefresh: true },
+      });
       if (!session) return null;
       const { id, email, name, createdAt, updatedAt } = session.user;
       return { id, email, name, createdAt, updatedAt };

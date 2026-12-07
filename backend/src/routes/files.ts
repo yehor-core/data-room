@@ -17,7 +17,8 @@ const nameDefaultsToFileName: RequestHandler = (req, _res, next) => {
   next();
 };
 
-export function fileRoutes(accessFor: AccessFor) {
+/** `publicUrl` is where browsers reach this API; view links are made absolute against it. */
+export function fileRoutes(accessFor: AccessFor, publicUrl: string) {
   const router = Router();
 
   router.post(
@@ -52,12 +53,13 @@ export function fileRoutes(accessFor: AccessFor) {
   );
 
   // Storage may sign a URL relative to this API (the local adapter does). It is made absolute against the
-  // origin the request came to, so it also works where the frontend is served from another origin.
+  // configured public URL, so it also works where the frontend is served from another origin. Not against the
+  // request's Host: nginx forwards it without the port, and a client must not choose where an API link points.
   router.get(
     '/:id/view',
     route(async (req) => {
       const { url } = await accessFor(req).files.viewLink(req.params.id);
-      return { url: new URL(url, `${req.protocol}://${req.get('host')}`).href };
+      return { url: new URL(url, publicUrl).href };
     }),
   );
 
