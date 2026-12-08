@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react';
-import { http } from 'msw';
-import { renderApp, server, storeSession } from '@/test/renderApp';
-import { seedDataRoom, testUser } from '@/test/fakeApi';
+import { http, HttpResponse } from 'msw';
+import { renderApp, server } from '@/test/renderApp';
+import { seedDataRoom, sessionToken, testUser } from '@/test/fakeApi';
 import { API_URL } from '@/test/urls';
 
 const loginPage = () => screen.findByRole('button', { name: /continue with google/i });
@@ -21,35 +21,56 @@ describe('Authentication', () => {
     expect(profileRequests).toBe(1);
   });
 
-  it('sends a signed-out visitor to the sign-in page', async () => {
+  it('sends the session cookie with every request, and no token header', async () => {
+    seedDataRoom('Deals');
+    const requests: Request[] = [];
+    server.events.on('request:start', ({ request }) => {
+      requests.push(request);
+    });
+
+    renderApp('/');
+    await screen.findByText('Deals');
+
+    expect(requests.length).toBeGreaterThan(2);
+    for (const request of requests) {
+      expect(request.credentials).toBe('include');
+      expect(request.headers.get('authorization')).toBeNull();
+    }
+  });
+
+  it('sends a visitor without a session to the sign-in page', async () => {
     renderApp('/data-rooms/room-1', { signedIn: false });
 
     expect(await loginPage()).toBeInTheDocument();
   });
 
-  it('returns me to the sign-in page when my session has expired', async () => {
-    // supabase-js itself logs the refused refresh; keep the test output clean.
-    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
-    storeSession({ expired: true });
-    renderApp('/', { signedIn: false });
-
-    expect(await loginPage()).toBeInTheDocument();
-    consoleError.mockRestore();
-  });
-
   it('returns me to the sign-in page when I sign out', async () => {
     seedDataRoom('Deals');
+    let signOuts = 0;
+    server.events.on('request:start', ({ request }) => {
+      if (request.method === 'POST' && request.url === `${API_URL}/auth/sign-out`) signOuts++;
+    });
     const { user } = renderApp('/');
     await screen.findByText('Deals');
 
     await user.click(screen.getByRole('button', { name: /logout/i }));
 
     expect(await loginPage()).toBeInTheDocument();
+    expect(signOuts).toBe(1);
   });
 
   it('shows the sign-in page, not an error, when the profile cannot be loaded', async () => {
     server.use(
       http.get(`${API_URL}/auth/me`, () => new Response(null, { status: 401 }), { once: true }),
+    );
+    renderApp('/');
+
+    expect(await loginPage()).toBeInTheDocument();
+  });
+
+  it('shows the sign-in page when the session cannot be checked', async () => {
+    server.use(
+      http.get(`${API_URL}/auth/get-session`, () => new HttpResponse(null, { status: 500 })),
     );
     renderApp('/');
 
@@ -67,7 +88,7 @@ describe('Authentication', () => {
     await loginPage();
 
     const written = JSON.stringify(spies.flatMap((spy) => spy.mock.calls));
-    for (const secret of ['test-access-token', 'test-refresh-token', testUser.email]) {
+    for (const secret of [sessionToken, testUser.email]) {
       expect(written).not.toContain(secret);
     }
     spies.forEach((spy) => spy.mockRestore());

@@ -8,44 +8,36 @@ import { MemoryRouter } from 'react-router-dom';
 import { http } from 'msw';
 import { AppProviders, AppRoutes } from '@/App';
 import { createQueryClient } from '@/data/queryClient';
-import { supabaseUser } from './fakeApi';
+import { authClient } from '@/lib/authClient';
+import { signInTestUser } from './fakeApi';
 
 export { server };
 
-// supabase-js keeps its session in localStorage under `sb-<project ref>-auth-token`.
-const SESSION_KEY = 'sb-supabase-auth-token';
-
-export function storeSession({ expired = false } = {}) {
-  const expiresAt = Math.floor(Date.now() / 1000) + (expired ? -60 : 3600);
-  localStorage.setItem(
-    SESSION_KEY,
-    JSON.stringify({
-      access_token: 'test-access-token',
-      refresh_token: 'test-refresh-token',
-      token_type: 'bearer',
-      expires_in: 3600,
-      expires_at: expiresAt,
-      user: supabaseUser,
-    }),
-  );
+// The Better Auth client keeps the session in a module-level store and takes a session it fetched less than a second
+// ago as current. Each render starts from "not known yet", so the app asks the fake backend for this test's session.
+function forgetSession() {
+  const { session } = authClient.$store.atoms;
+  session.set({ ...session.get(), data: null, error: null, isPending: true, isRefetching: false });
+  authClient.$store.notify('$sessionSignal');
 }
 
 export function renderApp(path = '/', { signedIn = true } = {}) {
-  if (signedIn) storeSession();
+  if (signedIn) signInTestUser();
+  forgetSession();
   const queryClient = createQueryClient();
   // Retries only slow tests down; every failure a test simulates is meant to be final.
   queryClient.setDefaultOptions({
     queries: { ...queryClient.getDefaultOptions().queries, retry: false },
   });
   const user = userEvent.setup();
-  render(
+  const { unmount } = render(
     <AppProviders queryClient={queryClient}>
       <MemoryRouter initialEntries={[path]}>
         <AppRoutes />
       </MemoryRouter>
     </AppProviders>,
   );
-  return { user };
+  return { user, unmount };
 }
 
 /**

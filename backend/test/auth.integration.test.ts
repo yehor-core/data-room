@@ -1,7 +1,7 @@
 import { createTestApp } from './app';
 
 describe('authentication', () => {
-  it('rejects a request without a token', async () => {
+  it('rejects a request without a session', async () => {
     const { anonymous } = createTestApp();
 
     const res = await anonymous().get('/api/auth/me').expect(401);
@@ -12,18 +12,18 @@ describe('authentication', () => {
     });
   });
 
-  it('rejects a token the verifier does not accept', async () => {
+  it('rejects a session cookie the auth provider does not know', async () => {
     const { anonymous } = createTestApp();
 
     const res = await anonymous()
       .get('/api/auth/me')
-      .auth('forged', { type: 'bearer' })
+      .set('Cookie', 'fake.session=forged')
       .expect(401);
 
     expect(res.body.error.code).toBe('UNAUTHENTICATED');
   });
 
-  it('creates the account on the first request', async () => {
+  it("answers /api/auth/me with the signed-in user's profile", async () => {
     const { newUser } = createTestApp();
     const user = newUser('Ada Lovelace');
 
@@ -39,15 +39,6 @@ describe('authentication', () => {
         updatedAt: expect.any(String),
       },
     });
-  });
-
-  it('names the account after the email when the identity has no name', async () => {
-    const { newUser } = createTestApp();
-    const user = newUser(null);
-
-    const res = await user.get('/api/auth/me').expect(200);
-
-    expect(res.body.data.name).toBe(user.email.split('@')[0]);
   });
 
   it('finds the same account on later requests', async () => {
@@ -78,13 +69,43 @@ describe('authentication', () => {
     ['GET', '/api/data-rooms'],
     ['POST', '/api/folders'],
     ['GET', '/api/files/any/view'],
-  ])('verifies the token exactly once for %s %s', async (method, url) => {
-    const { newUser, tokenVerifier } = createTestApp();
+  ])('reads the session exactly once for %s %s', async (method, url) => {
+    const { newUser, sessions } = createTestApp();
     const user = newUser();
-    tokenVerifier.calls = 0;
+    sessions.calls = 0;
 
     await user[method.toLowerCase() as 'get'](url);
 
-    expect(tokenVerifier.calls).toBe(1);
+    expect(sessions.calls).toBe(1);
+  });
+
+  describe("the auth provider's own endpoints", () => {
+    it.each([
+      ['GET', '/api/auth/get-session'],
+      ['POST', '/api/auth/sign-in/social'],
+      ['GET', '/api/auth/callback/google?code=abc&state=xyz'],
+      ['POST', '/api/auth/sign-out'],
+    ])('passes %s %s to it without a session', async (method, url) => {
+      const { anonymous, sessions } = createTestApp();
+
+      const res = await anonymous()[method.toLowerCase() as 'get'](url).expect(200);
+
+      expect(res.body).toEqual({ handledBy: 'auth provider' });
+      expect(sessions.handled).toEqual([expect.objectContaining({ method, url })]);
+    });
+
+    it('hands it the request body unread', async () => {
+      const { anonymous, sessions } = createTestApp();
+
+      await anonymous()
+        .post('/api/auth/sign-in/social')
+        .send({ provider: 'google', callbackURL: 'http://localhost:3000' })
+        .expect(200);
+
+      expect(JSON.parse(sessions.handled[0].body)).toEqual({
+        provider: 'google',
+        callbackURL: 'http://localhost:3000',
+      });
+    });
   });
 });

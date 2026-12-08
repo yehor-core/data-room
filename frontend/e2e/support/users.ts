@@ -1,20 +1,19 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { createClient } from '@supabase/supabase-js';
-import { FRONTEND_URL, localSupabase } from './stack';
+import { Client } from 'pg';
+import { BACKEND_URL, BETTER_AUTH_SECRET, DATABASE_URL } from './stack';
 
 export interface TestUser {
   email: string;
+  name: string;
   /** Playwright storage state of a browser in which this user is signed in. */
   storageState: string;
 }
 
-// Local stack only; these users never exist anywhere else.
-const PASSWORD = 'e2e-local-password';
-
 const userNamed = (name: string): TestUser => ({
   email: `e2e-${name}@example.com`,
+  name: `E2E ${name}`,
   storageState: path.join(__dirname, '../.auth', `${name}.json`),
 });
 
@@ -26,59 +25,76 @@ export const outsider = userNamed('outsider');
 /** A user nobody has signed in as yet, so the app has no account for them. */
 export const freshUser = (): TestUser => userNamed(`fresh-${randomUUID()}`);
 
-const serviceClient = () => {
-  const { apiUrl, serviceRoleKey } = localSupabase();
-  return createClient(apiUrl, serviceRoleKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-};
+/** Better Auth's session cookie over http; over https its name has the `__Secure-` prefix. */
+const SESSION_COOKIE = 'better-auth.session_token';
+/** Better Auth's default session lifetime. */
+const SESSION_DAYS = 7;
 
-/** Creates the user through the local Supabase admin API; an existing user is kept. */
-export async function createUser({ email }: TestUser): Promise<void> {
-  const { error } = await serviceClient().auth.admin.createUser({
-    email,
-    password: PASSWORD,
-    email_confirm: true,
-  });
-  if (error && error.code !== 'email_exists') throw error;
+async function inDatabase<T>(run: (db: Client) => Promise<T>): Promise<T> {
+  const db = new Client({ connectionString: DATABASE_URL });
+  await db.connect();
+  try {
+    return await run(db);
+  } finally {
+    await db.end();
+  }
 }
 
 /**
- * Signs the user in with their password the way the browser client would, and returns the access token plus what
- * supabase-js stores in localStorage for that session.
+ * Signs the token the way Better Auth (better-call's signCookieValue) does: `<token>.<base64 HMAC-SHA256 of the token>`,
+ * URL-encoded.
  */
-export async function signIn({ email }: TestUser) {
-  const stored = new Map<string, string>();
-  const { apiUrl, anonKey } = localSupabase();
-  const client = createClient(apiUrl, anonKey, {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: true,
-      storage: {
-        getItem: (key) => stored.get(key) ?? null,
-        setItem: (key, value) => void stored.set(key, value),
-        removeItem: (key) => void stored.delete(key),
-      },
-    },
+const signedCookieValue = (token: string) =>
+  encodeURIComponent(
+    `${token}.${createHmac('sha256', BETTER_AUTH_SECRET).update(token).digest('base64')}`,
+  );
+
+/**
+ * Leaves the database as Better Auth does after a Google sign-in: the user (created on their first sign-in, kept
+ * afterwards) and a new session. Returns the session cookie, signed with the backend's secret.
+ */
+async function signIn({ email, name }: TestUser) {
+  const token = randomBytes(24).toString('base64url');
+  const expires = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
+  await inDatabase(async (db) => {
+    const { rows } = await db.query<{ id: string }>(
+      `INSERT INTO users (id, email, name, email_verified, updated_at) VALUES ($1, $2, $3, true, now())
+       ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
+       RETURNING id`,
+      [randomUUID(), email, name],
+    );
+    await db.query(
+      `INSERT INTO sessions (id, token, user_id, expires_at, updated_at) VALUES ($1, $2, $3, $4, now())`,
+      [randomUUID(), token, rows[0].id, expires],
+    );
   });
-  const { data, error } = await client.auth.signInWithPassword({ email, password: PASSWORD });
-  if (error) throw error;
-  return { accessToken: data.session.access_token, localStorage: stored };
+  return { name: SESSION_COOKIE, value: signedCookieValue(token), expires };
 }
 
-/** Saves a storage state in which the frontend finds the user's session, as if they had just signed in. */
-export async function saveStorageState(user: TestUser): Promise<{ accessToken: string }> {
-  const { accessToken, localStorage } = await signIn(user);
-  const state = {
-    cookies: [],
-    origins: [
-      {
-        origin: FRONTEND_URL,
-        localStorage: [...localStorage].map(([name, value]) => ({ name, value })),
-      },
-    ],
+/** Signs the user in and returns the `Cookie` header that carries their session, for API requests. */
+export async function sessionCookie(user: TestUser): Promise<string> {
+  const { name, value } = await signIn(user);
+  return `${name}=${value}`;
+}
+
+/**
+ * Signs the user in and saves a storage state in which the browser holds their session cookie, as if they had just
+ * come back from Google. Returns the `Cookie` header of the same session.
+ */
+export async function saveStorageState(user: TestUser): Promise<string> {
+  const { name, value, expires } = await signIn(user);
+  // The attributes Better Auth sets over http. The frontend's and the backend's ports share the cookie.
+  const cookie = {
+    name,
+    value,
+    domain: new URL(BACKEND_URL).hostname,
+    path: '/',
+    expires: Math.floor(expires.getTime() / 1000),
+    httpOnly: true,
+    secure: false,
+    sameSite: 'Lax',
   };
   await mkdir(path.dirname(user.storageState), { recursive: true });
-  await writeFile(user.storageState, JSON.stringify(state, null, 2));
-  return { accessToken };
+  await writeFile(user.storageState, JSON.stringify({ cookies: [cookie], origins: [] }, null, 2));
+  return `${name}=${value}`;
 }

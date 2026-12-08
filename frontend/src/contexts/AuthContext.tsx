@@ -1,5 +1,5 @@
-import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
-import { supabase } from '../lib/supabase';
+import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { authClient } from '../lib/authClient';
 import { toast } from '../lib/toast';
 import { SUCCESS_MESSAGES } from '../lib/errorMessages';
 import { User } from '../types';
@@ -14,6 +14,11 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+// Set while the browser is away at Google, so the app greets the user once when they come back signed in.
+const SIGN_IN_PENDING = 'sign_in_pending';
+
+const siteUrl = () => process.env.REACT_APP_SITE_URL || window.location.origin;
+
 export const useAuth = () => {
   const context = useContext(AuthContext);
   if (!context) {
@@ -23,73 +28,63 @@ export const useAuth = () => {
 };
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
+  // The profile of the user it was loaded for, so a different user never sees it.
+  const [profile, setProfile] = useState<{ of: string; user: User | null } | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
   const { sessionChanged, fetchProfile } = useSessionData();
-  // The Supabase identity whose profile is loaded (or loading), so token refreshes don't reload it.
-  const profileOf = useRef<string | null>(null);
+  // Better Auth asks the backend for the session when the app starts, and again when the tab regains focus or the
+  // session changes in another tab. The profile is loaded only when the signed-in user changes.
+  const { data: session, isPending, refetch } = authClient.useSession();
+  const sessionUserId = session?.user.id ?? null;
 
   useEffect(() => {
-    const loadProfile = async (identity: string) => {
-      profileOf.current = identity;
-      setLoading(true);
-      try {
-        const profile = await fetchProfile();
-        if (profileOf.current === identity) setUser(profile);
-      } catch {
-        if (profileOf.current === identity) setUser(null);
-      }
-      setLoading(false);
+    if (isPending) return;
+    sessionChanged(sessionUserId !== null);
+    if (!sessionUserId) return;
+
+    let current = true;
+    fetchProfile().then(
+      (user) => current && setProfile({ of: sessionUserId, user }),
+      () => current && setProfile({ of: sessionUserId, user: null }),
+    );
+
+    if (sessionStorage.getItem(SIGN_IN_PENDING)) {
+      sessionStorage.removeItem(SIGN_IN_PENDING);
+      toast.success(SUCCESS_MESSAGES.LOGIN_SUCCESS);
+    }
+
+    return () => {
+      current = false;
     };
+  }, [isPending, sessionUserId, sessionChanged, fetchProfile]);
 
-    // The first event is INITIAL_SESSION, so this also handles the session restored on page load.
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, session) => {
-      sessionChanged(session?.access_token ?? null);
-
-      if (!session) {
-        profileOf.current = null;
-        setUser(null);
-        setLoading(false);
-        sessionStorage.removeItem('login_toast_shown');
-        return;
-      }
-
-      if (profileOf.current !== session.user.id) {
-        // Not awaited: Supabase waits for its listeners, and the profile request must not hold it up.
-        void loadProfile(session.user.id);
-      }
-
-      if (event === 'SIGNED_IN' && !sessionStorage.getItem('login_toast_shown')) {
-        toast.success(SUCCESS_MESSAGES.LOGIN_SUCCESS);
-        sessionStorage.setItem('login_toast_shown', 'true');
-      }
-    });
-
-    return () => subscription.unsubscribe();
-  }, [sessionChanged, fetchProfile]);
+  const profileLoaded = sessionUserId !== null && profile?.of === sessionUserId;
+  const user = profileLoaded ? profile.user : null;
+  const loading = isPending || (sessionUserId !== null && (!profileLoaded || signingOut));
 
   const signInWithGoogle = async () => {
-    setLoading(true);
-    const { error } = await supabase.auth.signInWithOAuth({
+    sessionStorage.setItem(SIGN_IN_PENDING, 'true');
+    // On success the client sends the browser to Google, which returns it to the backend and then to the site.
+    const { error } = await authClient.signIn.social({
       provider: 'google',
-      options: {
-        redirectTo: process.env.REACT_APP_SITE_URL || 'http://localhost:3000',
-      },
+      callbackURL: siteUrl(),
+      errorCallbackURL: `${siteUrl()}/login`,
     });
     if (error) {
-      setLoading(false);
-      throw error;
+      sessionStorage.removeItem(SIGN_IN_PENDING);
+      throw new Error(error.message || error.statusText);
     }
   };
 
+  // Loading lasts until the session has been fetched again and found gone, so the screen never shows a stale user.
   const signOut = async () => {
-    setLoading(true);
-    const { error } = await supabase.auth.signOut();
-    if (error) {
-      setLoading(false);
-      throw error;
+    setSigningOut(true);
+    try {
+      const { error } = await authClient.signOut();
+      if (error) throw new Error(error.message || error.statusText);
+      await refetch();
+    } finally {
+      setSigningOut(false);
     }
   };
 

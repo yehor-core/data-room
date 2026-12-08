@@ -10,13 +10,11 @@
       "entry": [
         "src/index.tsx",
         "craco.config.js",
+        "jest.resolver.js",
         "src/setupTests.ts",
         "src/**/*.test.{ts,tsx}",
         "e2e/**/*.setup.ts",
       ],
     },
   },
-  // The Supabase CLI is installed on its own (https://supabase.com/docs/guides/local-development/cli/getting-started),
-  // not from npm.
-  "ignoreBinaries": ["supabase"],
 }

@@ -11,10 +11,10 @@
     "@radix-ui/react-dropdown-menu": "^2.1.16",
     "@radix-ui/react-slot": "^1.0.2",
     "@radix-ui/react-toggle-group": "^1.1.11",
-    "@supabase/supabase-js": "^2.75.1",
     "@tanstack/react-query": "^5.90.5",
     "@tanstack/react-table": "^8.21.3",
     "axios": "^1.12.2",
+    "better-auth": "^1.7.30",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.546.0",
@@ -33,7 +33,7 @@
     "typecheck": "tsc",
     "test:unit": "craco test --watchAll=false --testPathIgnorePatterns \"\\\\.integration\\\\.test\\\\.tsx?$\"",
     "test:integration": "craco test --watchAll=false --testPathPattern \"\\\\.integration\\\\.test\\\\.tsx?$\"",
-    "test:e2e": "supabase start --workdir .. && playwright test",
+    "test:e2e": "playwright test",
     "e2e:serve": "serve --single --no-clipboard e2e/build"
   },
   "browserslist": {
@@ -55,7 +55,7 @@
       "^react-router/dom$": "<rootDir>/node_modules/react-router/dist/development/dom-export.js"
     },
     "transformIgnorePatterns": [
-      "node_modules/(?!(axios|react-router|react-router-dom|until-async)/).+\\.(js|jsx|cjs|ts|tsx)$"
+      "node_modules/(?!(axios|nanostores|react-router|react-router-dom|until-async)/).+\\.(js|jsx|cjs|ts|tsx)$"
     ],
     "collectCoverageFrom": [
       "src/**/*.{ts,tsx}",
@@ -89,12 +89,19 @@
     "@testing-library/user-event": "^14.6.13",
     "@types/jest": "^30.0.0",
     "@types/node": "^24.19.2",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",
     "msw": "^2.15.0",
+    "pg": "^8.23.1",
     "react-scripts": "5.0.1",
     "serve": "^14.2.8",
     "tailwindcss-animate": "^1.0.7",
-    "typescript": "^4.9.5"
+    "typescript": "~5.9.3"
+  },
+  "overrides": {
+    "react-scripts": {
+      "typescript": "$typescript"
+    }
   }
 }

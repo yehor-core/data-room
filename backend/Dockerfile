@@ -20,7 +20,10 @@ COPY prisma prisma
 # so the client is generated explicitly.
 RUN npm ci --omit=dev && npx prisma generate && npm cache clean --force
 COPY --from=build /app/dist dist
+# Uploaded files live here, in the volume docker-compose.yml mounts. A new volume takes this directory's owner, so
+# the app can write to it as `node`.
+RUN mkdir -p /app/data && chown node:node /app/data
 USER node
 EXPOSE 3001
-# Migrations apply at every start (through DIRECT_URL); `migrate deploy` applies only the ones not applied yet.
+# Migrations apply at every start; `migrate deploy` applies only the ones not applied yet.
 CMD ["sh", "-c", "npx prisma migrate deploy && node dist/index.js"]

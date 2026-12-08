@@ -1,13 +1,14 @@
 import { randomInt, randomUUID } from 'node:crypto';
+import { stat } from 'node:fs/promises';
+import path from 'node:path';
 import {
   test as base,
   type APIRequestContext,
   type BrowserContext,
   type Page,
 } from '@playwright/test';
-import { createClient } from '@supabase/supabase-js';
-import { BACKEND_URL, localSupabase, STORAGE_BUCKET } from './stack';
-import { owner, signIn, type TestUser } from './users';
+import { BACKEND_URL, FILE_STORAGE_DIR } from './stack';
+import { owner, sessionCookie, type TestUser } from './users';
 
 /**
  * The backend allows 100 requests per 15 minutes per client IP and takes it from X-Forwarded-For, as behind the
@@ -41,8 +42,7 @@ export interface Api {
 }
 
 async function signedInApi(request: APIRequestContext, user: TestUser) {
-  const { accessToken } = await signIn(user);
-  const headers = { Authorization: `Bearer ${accessToken}`, 'X-Forwarded-For': clientIp() };
+  const headers = { Cookie: await sessionCookie(user), 'X-Forwarded-For': clientIp() };
   const data = async <T>(response: Awaited<ReturnType<APIRequestContext['get']>>) => {
     if (!response.ok()) {
       throw new Error(`${response.url()} answered ${response.status()}: ${await response.text()}`);
@@ -67,13 +67,14 @@ async function signedInApi(request: APIRequestContext, user: TestUser) {
   return api;
 }
 
-/** Whether Supabase Storage still holds an object, asked with the service role. */
+/** Whether the backend's file storage directory still holds a file. */
 export async function isStored(filePath: string): Promise<boolean> {
-  const { apiUrl, serviceRoleKey } = localSupabase();
-  const storage = createClient(apiUrl, serviceRoleKey).storage.from(STORAGE_BUCKET);
-  // Answers false for a missing object and throws on any other failure.
-  const { data } = await storage.exists(filePath);
-  return data;
+  // Answers false for a missing file and throws on any other failure.
+  const found = await stat(path.join(FILE_STORAGE_DIR, filePath)).catch((error) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  return found !== null;
 }
 
 /** A name no other test uses, so tests can share the owner's account and run in parallel. */

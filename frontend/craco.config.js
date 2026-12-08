@@ -10,4 +10,9 @@ module.exports = {
       '@': path.resolve(__dirname, 'src'),
     },
   },
+  jest: {
+    configure: {
+      resolver: '<rootDir>/jest.resolver.js',
+    },
+  },
 };

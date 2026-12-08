@@ -1,16 +1,61 @@
-# Backend and frontend; the database, Auth and Storage are the Supabase project named in .env (see env.example).
+# Postgres, backend and frontend. Sign-in is Google through Better Auth in the backend, with the Google OAuth client
+# in .env (see env.example). Uploaded files are in the `files` volume.
 # Locally: `docker compose up --build`, then http://localhost:8080. Production: see docker-compose.prod.yml.
 services:
+  # Sized for a 3.8 GB server that runs other projects too: 256 MB of shared buffers and at most 1 GB in all.
+  db:
+    image: postgres:17
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - effective_cache_size=768MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=50
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-data_room}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-data_room}
+      POSTGRES_DB: ${POSTGRES_DB:-data_room}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    shm_size: 128mb
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+    healthcheck:
+      # Over TCP: on a new volume the image first runs a socket-only server to create the database, then restarts it.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # Only on this machine, for `npm run dev` and Prisma Studio (backend/env.example).
+    ports:
+      - '127.0.0.1:5432:5432'
+
   backend:
     build: ./backend
     environment:
       NODE_ENV: production
       PORT: '3001'
-      DATABASE_URL: ${DATABASE_URL:-}
-      DIRECT_URL: ${DIRECT_URL:-}
-      SUPABASE_URL: ${SUPABASE_URL:-}
-      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-data_room}:${POSTGRES_PASSWORD:-data_room}@db:5432/${POSTGRES_DB:-data_room}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
+      BETTER_AUTH_URL: ${SITE_URL:-http://localhost:8080}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      FILE_URL_SECRET: ${FILE_URL_SECRET:-}
+      FILE_STORAGE_DIR: /app/data
       ALLOWED_ORIGINS: ${SITE_URL:-http://localhost:8080}
+    volumes:
+      - files:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - '3001:3001'
 
@@ -18,10 +63,12 @@ services:
     build:
       context: ./frontend
       args:
-        REACT_APP_SUPABASE_URL: ${SUPABASE_URL:-}
-        REACT_APP_SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:-}
         REACT_APP_SITE_URL: ${SITE_URL:-http://localhost:8080}
     depends_on:
       - backend
     ports:
       - '8080:80'
+
+volumes:
+  db-data:
+  files:

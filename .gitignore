@@ -19,6 +19,9 @@ logs/
 secrets/
 .secrets/
 
+# Files uploaded while running the backend locally (FILE_STORAGE_DIR's default)
+backend/.data/
+
 # Playwright e2e output and saved sessions
 test-results/
 playwright-report/

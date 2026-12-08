@@ -18,13 +18,14 @@ describe('the app', () => {
     expect(res.headers['ratelimit-limit']).toBe('100');
   });
 
-  it('allows cross-origin requests from the configured origins only', async () => {
+  it('allows cross-origin requests, with the session cookie, from the configured origins only', async () => {
     const { anonymous } = createTestApp();
 
     const allowed = await anonymous().get('/api/health').set('Origin', allowedOrigin);
     const other = await anonymous().get('/api/health').set('Origin', 'https://evil.example');
 
     expect(allowed.headers['access-control-allow-origin']).toBe(allowedOrigin);
+    expect(allowed.headers['access-control-allow-credentials']).toBe('true');
     expect(other.headers['access-control-allow-origin']).toBeUndefined();
   });
 
@@ -87,7 +88,7 @@ describe('the app', () => {
     });
   });
 
-  it('never writes emails or tokens to the logs', async () => {
+  it('never writes emails or session cookies to the logs', async () => {
     const { newUser, storage, logs, anonymous } = createTestApp();
     const owner = newUser('Ada Lovelace');
     const room = await createDataRoom(owner);
@@ -99,10 +100,7 @@ describe('the app', () => {
     });
     await owner.get(`/api/files/${file.id}/view`).expect(200);
     await owner.post('/api/data-rooms').send({ name: room.name }).expect(409);
-    await anonymous()
-      .get('/api/auth/me')
-      .auth(`${owner.token}-tampered`, { type: 'bearer' })
-      .expect(401);
+    await anonymous().get('/api/auth/me').set('Cookie', `${owner.cookie}-tampered`).expect(401);
     storage.failRemove = true;
     await owner.delete(`/api/folders/${folder.id}`).expect(204);
     storage.objects.clear();
@@ -114,6 +112,6 @@ describe('the app', () => {
     expect(logs.length).toBeGreaterThan(10);
     expect(output).toContain('Storage is unavailable');
     expect(output).not.toContain(owner.email);
-    expect(output).not.toContain(owner.token);
+    expect(output).not.toContain(owner.cookie.split('=')[1]);
   });
 });

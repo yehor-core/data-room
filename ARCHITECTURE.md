@@ -3,7 +3,7 @@
 Data Room lets a signed-in user keep PDF files in data rooms with nested Folders. The repository has two deployable
 packages and a root that only holds shared tooling:
 
-- `backend/`: an Express API over Postgres (Prisma) and Supabase Storage.
+- `backend/`: an Express API over Postgres (Prisma), with uploaded files on the local filesystem.
 - `frontend/`: a React single-page app (Create React App with craco, React Router 7, TanStack Query, Tailwind CSS,
   Radix UI primitives).
 - root: ESLint, Prettier, knip, husky and the commands that run each package's scripts.
@@ -16,13 +16,21 @@ codes, endpoints) is pinned by the backend integration tests in `backend/test/`.
 
 ## Authentication
 
-The frontend signs in with Google through Supabase Auth (`frontend/src/lib/supabase.ts`) and sends the Supabase access
-token as `Authorization: Bearer <token>` on every API request. The backend does not check the JWT itself: the
-production token verifier asks Supabase Auth for the token's user (`supabase.auth.getUser(token)`) and gets back an
-email and a name, or a refusal.
+Sign-in is with Google only, through [Better Auth](https://www.better-auth.com) inside the backend
+(`backend/src/adapters/betterAuth.ts`). Its endpoints are mounted under `/api/auth/*`: the frontend's Better Auth
+client (`frontend/src/lib/authClient.ts`) asks `POST /api/auth/sign-in/social` for the Google URL, Google returns the
+browser to `<SITE_URL>/api/auth/callback/google`, and Better Auth then sends it back to the site. Better Auth owns the
+`users` table and adds `sessions`, `accounts` (the Google account) and `verifications` (the OAuth state of a sign-in
+in progress). It creates the user the first time they sign in.
 
-`backend/src/middleware/auth.ts` is mounted once, in front of every `/api` route except `GET /api/health`. It verifies
-the token once per request and finds or creates the user by email, so the first request creates the account.
+The session is an httpOnly cookie signed with `BETTER_AUTH_SECRET`, on the site's own origin: nginx forwards `/api`,
+so the browser sends it with every API request. There is no token in JavaScript and no `Authorization` header. Only
+`ALLOWED_ORIGINS` may call the auth endpoints and be returned to. Better Auth's own rate limit is off: behind the two
+proxies it would see only them, while the app's limit counts each client.
+
+`backend/src/middleware/auth.ts` is mounted in front of every `/api` route except `GET /api/health`, the file content
+route and Better Auth's own endpoints. It reads the session once per request (`auth.api.getSession` with the request
+headers) and puts the session's user on the request. `GET /api/auth/me` returns that user's profile.
 
 ## Backend
 
@@ -32,20 +40,31 @@ the token once per request and finds or creates the user by email, so the first 
 environment reads and no `listen`.
 
 ```ts
-createApp({ db, storage, tokenVerifier, logger, config });
+createApp({ db, storage, fileUrls, sessions, logger, config });
 ```
 
 The two external systems are ports, each an interface in `backend/src/ports.ts`:
 
-- `FileStorage`: `put`, `signedUrl`, `remove`. The storage path format belongs to the adapter.
-- `TokenVerifier`: `verify(token)` returns an identity or null.
+- `FileStorage`: `put`, `signedUrl`, `read`, `remove`. The storage path format belongs to the adapter.
+- `Sessions`: `handler` answers the auth provider's own requests under `/api/auth`, and `userOf(headers)` returns
+  the user of the session the request's cookies carry, or null.
 
-Each port has a production adapter in `backend/src/adapters/supabase.ts`, which uses one service-role Supabase client
-for both ports. Its test adapters (in-memory storage and a fake verifier that issues tokens) are in
-`backend/test/adapters.ts`.
+The production adapters are `backend/src/adapters/localFileStorage.ts`, which keeps files as `uploads/<uuid><ext>`
+under `FILE_STORAGE_DIR` and refuses any path that leads out of it, and `backend/src/adapters/betterAuth.ts`, which
+is Better Auth with the Prisma adapter and the Google provider. The test adapters (in-memory storage and fake sessions
+that hand out cookies) are in `backend/test/adapters.ts`.
 
-`backend/src/index.ts` is the only place that wires production dependencies: Prisma, the Supabase adapters, the logger
-and `config`. Outside production it also starts a server.
+`fileUrls` (`lib/fileUrls.ts`) signs and verifies the links that open stored files: HMAC-SHA256 with
+`FILE_URL_SECRET` over the storage path and the expiry, compared in constant time. The local adapter signs with it
+and `GET /api/files/content?path=&exp=&sig=` (`routes/fileContent.ts`) verifies with it, then streams the file as
+`application/pdf`, `inline`. That route is mounted before authentication: the signature is the authorization, so the
+link works in a new tab. A bad, expired or unknown link gets a 404. `GET /api/files/:id/view` makes the signed URL
+absolute against the API's public URL, `BETTER_AUTH_URL`: the site (through nginx's `/api`) in Compose and
+production, the backend itself in development and e2e. Never against the request's Host, which nginx forwards without
+the port.
+
+`backend/src/index.ts` is the only place that wires production dependencies: Prisma, the adapters, `fileUrls`, the
+logger and `config`. Outside production it also starts a server.
 
 Other backend modules:
 
@@ -83,17 +102,21 @@ sends the result in the `{ success: true, data }` envelope; `undefined` becomes 
 
 ### Deployment
 
-Two containers on a VPS (`docker-compose.yml` plus `docker-compose.prod.yml`): the backend runs `src/index.ts` as a
-long-lived Express server and applies pending migrations before it starts, and the frontend's nginx serves the build
-and forwards `/api` to it. The server's shared Caddy terminates HTTPS in front of nginx, so the backend trusts two
-proxy hops. nginx lets bodies up to 5 MB through; the file limit itself is 4 MB, enforced by the backend.
+Three containers on a VPS (`docker-compose.yml` plus `docker-compose.prod.yml`): Postgres 17 (`db`, data in a named
+volume, sized for a small server: 256 MB of shared buffers and a 1 GB memory limit), the backend, which runs
+`src/index.ts` as a long-lived Express server and, once the database's health check passes, applies pending
+migrations before it starts and keeps uploaded files in the `files` volume, and the frontend's nginx, which serves
+the build and forwards `/api` to it. Only the base file publishes the database port, on `127.0.0.1`, for local
+development. The server's shared Caddy terminates HTTPS in front of nginx, so the backend trusts two proxy hops.
+nginx lets bodies up to 5 MB through; the file limit itself is 4 MB, enforced by the backend.
 
 ### Migrations
 
 The schema changes only through Prisma migrations in `backend/prisma/migrations/`, starting from the `0_init`
-baseline. `DATABASE_URL` is the pooled (pgbouncer) URL the app uses. `DIRECT_URL` is the direct connection that
-migrations use. CI applies every migration to a fresh Postgres before the backend tests run. The README covers the
-one-time steps for databases created before migrations were tracked.
+baseline. `DATABASE_URL` is the one connection string, used by the app and by migrations alike; in Compose it is
+built from the `POSTGRES_*` settings and points at the `db` service. CI applies every migration to a fresh Postgres
+before the backend tests run. The README covers the one-time steps for databases created before migrations were
+tracked.
 
 ## Frontend
 
@@ -102,24 +125,24 @@ src/
   data/        client data module: API client, read hooks, mutations, Items, upload rules
   pages/       Login, DataRooms (the list), DataRoomPage (one screen for the root and every Folder)
   components/  Layout (sidebar FileTree + actions provider), DataRoomActions, DataRoomView/*, dialogs, ui/*
-  contexts/    AuthContext (Supabase session + profile)
-  lib/         supabase client, error messages, toast, formatting, screen paths
+  contexts/    AuthContext (Better Auth session + profile)
+  lib/         Better Auth client, error messages, toast, formatting, screen paths
   hooks/       useDebounce (search input)
   types/       API data shapes
 ```
 
 ### Client data module
 
-`frontend/src/data/` is the only code that knows about HTTP or the query cache.
+`frontend/src/data/` is the only code that knows about HTTP or the query cache, apart from the Better Auth client,
+which calls its own endpoints.
 
-- `api.ts`: the axios client. It attaches the access token and unwraps the envelope. It turns every failure into an
-  `ApiError` with a code, including nginx's own 413 without an envelope, the plain-text 429 (as `RATE_LIMITED`),
-  network errors and timeouts. It never notifies the user.
+- `api.ts`: the axios client. It sends the session cookie (also to another port, in development) and unwraps the
+  envelope. It turns every failure into an `ApiError` with a code, including nginx's own 413 without an envelope, the
+  plain-text 429 (as `RATE_LIMITED`), network errors and timeouts. It never notifies the user.
 - `dataRoom.ts`: `useDataRoomContents(dataRoomId, folderId)` reads one level. `useDataRoomMutations(dataRoomId)`
   creates, renames, deletes and uploads. `openFile(fileId)` opens a File through a short-lived signed URL.
 - `dataRooms.ts`: the list of data rooms, with create and delete.
-- `session.ts`: hands the session's access token to the API client, loads the profile, and clears every cached
-  response when the session ends.
+- `session.ts`: loads the profile, and clears every cached response when the session ends.
 - `optimistic.ts`: the shared optimistic-update pattern. It patches the cached queries the change affects (for a
   data room, every cached level), marks new Items as pending, and rolls back and shows exactly one toast on failure.
   When the change settles it refetches only what shows it: the level it happened in, the level whose Folder card
@@ -143,26 +166,29 @@ list, search, breadcrumb and empty states are shared by every level.
 `openItem`, `startCreateFolder`, `startUpload`, `renameItem` and `deleteItem`. The single `ItemMenu` calls these
 actions wherever an Item appears: grid, list and tree, from its button or by right-click.
 
-`AuthContext` takes the session from Supabase's auth events, passes it to `data/session.ts` and loads the profile
-(`GET /api/auth/me`) through it once per app start. `PrivateRoute` sends signed-out visitors to `/login`.
+`AuthContext` takes the session from the Better Auth client's `useSession` (fetched at app start, and again when the
+tab regains focus or another tab signs out) and loads the profile (`GET /api/auth/me`) through `data/session.ts` once
+per signed-in user. `PrivateRoute` sends signed-out visitors to `/login`.
 
 ## Tests
 
 Tests check observable behaviour through a module's public interface. Mocks are only used at the external seams:
-file storage, token verification, and the network on the frontend. Prisma and Postgres are never mocked.
+file storage, sessions, and the network on the frontend. Prisma and Postgres are never mocked.
 
-| Seam                 | What runs                                                                                                                                              | Where                                                                          |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
-| Backend integration  | The app from `createApp` with real Postgres, in-memory storage and the fake token verifier, driven over HTTP with supertest. Covers every access rule. | `backend/test/*.integration.test.ts`                                           |
-| Frontend integration | Whole screens with the real providers, memory router and data module. MSW intercepts HTTP.                                                             | `frontend/src/__tests__/integration/*.integration.test.tsx`                    |
-| E2E                  | Playwright in Chromium against the full local stack: Supabase CLI (Postgres, Auth, Storage), the backend with its production adapters, the built app.  | `frontend/e2e/`                                                                |
-| Unit                 | Pure modules: Item sorting and search, breadcrumb, upload rules, error mapping, config, formatting; UI primitives only where they add behaviour.       | `backend/src/**/__tests__/`, `frontend/src/__tests__/{data,utils,components}/` |
+| Seam                 | What runs                                                                                                                                                                                                                                | Where                                                                          |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Backend integration  | The app from `createApp` with real Postgres, in-memory storage (signing links like production) and fake sessions, driven over HTTP with supertest. Covers every access rule, the file content route and what reaches the auth endpoints. | `backend/test/*.integration.test.ts`                                           |
+| Frontend integration | Whole screens with the real providers, memory router and data module. MSW intercepts HTTP.                                                                                                                                               | `frontend/src/__tests__/integration/*.integration.test.tsx`                    |
+| E2E                  | Playwright in Chromium against the full local stack: embedded Postgres (CI: a service container), the backend with its production adapters (Better Auth, files in a temporary directory), the built app.                                 | `frontend/e2e/`                                                                |
+| Unit                 | Pure modules: Item sorting and search, breadcrumb, upload rules, error mapping, config, file link signing, formatting; the local file storage adapter on a temporary directory; UI primitives only where they add behaviour.             | `backend/src/**/__tests__/`, `frontend/src/__tests__/{data,utils,components}/` |
 
 Backend integration tests use `TEST_DATABASE_URL` when it is set (the CI service container, or `npm run db:test`).
-Otherwise jest's global setup starts a throwaway embedded Postgres. Either way all migrations are applied first.
+Otherwise jest's global setup starts a throwaway embedded Postgres. Either way all migrations are applied first. E2E
+works the same way with `E2E_DATABASE_URL`; without it Playwright starts `db:test` on a port of its own.
 
-E2E signs in without any test-only code path. The test user is created through the local Supabase admin API, its
-session is saved as Playwright storage state, and Google OAuth is only checked up to the redirect.
+E2E signs in without any test-only code path. A helper writes the user and a session to the e2e database, as Better
+Auth does after a Google sign-in, and saves the session cookie, signed with the backend's `BETTER_AUTH_SECRET` the
+way Better Auth signs it, as Playwright storage state. Google OAuth is only checked up to the redirect.
 
 ### Coverage
 
@@ -187,7 +213,7 @@ for the same ref, and the token is read-only.
 1. **Lint, format, typecheck, dead code**: `npm run lint`, `format:check`, `typecheck`, `deadcode` (knip).
 2. **Backend unit + integration**: a Postgres service container, `prisma migrate deploy`, then the coverage run.
 3. **Frontend unit + integration**: the coverage run.
-4. **E2E**: runs after the first three jobs pass. Starts local Supabase and runs `npm run test:e2e`. If it fails, it
+4. **E2E**: runs after the first three jobs pass. A Postgres service container, then `npm run test:e2e`. If it fails, it
    uploads the Playwright report, traces and screenshots.
 5. **Build**: both packages.
 
