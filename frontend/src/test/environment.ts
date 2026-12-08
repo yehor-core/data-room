@@ -4,7 +4,9 @@ import { API_URL } from './urls';
 
 // The jsdom environment of CRA's Jest 27 has no Fetch API streams, and CRA replaces fetch/Request/Response with
 // an XHR-based polyfill. MSW and the Better Auth client need the real ones, so they are taken from Node's own
-// global object (`runInThisContext` evaluates in Node's main context, not in the jsdom one).
+// global object (`runInThisContext` evaluates in Node's main context, not in the jsdom one). AbortController and
+// AbortSignal come along: Node 24's fetch refuses a signal that is not its own AbortSignal, and the Better Auth
+// client passes one with every request.
 const nodeGlobal = runInThisContext('globalThis') as typeof globalThis;
 const fromNode = [
   'TextEncoder',
@@ -17,6 +19,8 @@ const fromNode = [
   'Request',
   'Response',
   'Headers',
+  'AbortController',
+  'AbortSignal',
   'FormData',
   'Blob',
   'File',
